@@ -11,6 +11,8 @@ Versions follow the phases of `latex-babel-el-plan.org`.
 - Code runs in the main file's folder, and `:file` and `:tangle` paths start there.
 - Weaving and compiling handle every file; `latex-babel-execute-project` (`C-c , B`) and `latex-babel-tangle-project` (`C-c , T`) are new, and so is `latex-babel-find-master-file` (`C-c , f`).
 - Link comments in tangled files name the document relative to the tangled file.
+- Detangle opens documents without a major mode, so a broken TeX mode cannot stop it.
+- README: screenshots and GIFs in `images/` (CC BY 4.0), badges, update history, funding, and straight.el install examples.
 
 ## 0.7.0 (2026-12-14)
 

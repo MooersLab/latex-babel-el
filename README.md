@@ -1,6 +1,11 @@
 # latex-babel-el
 
 [![test](https://github.com/MooersLab/latex-babel-el/actions/workflows/test.yml/badge.svg)](https://github.com/MooersLab/latex-babel-el/actions/workflows/test.yml)
+[![License: GPL v3+](https://img.shields.io/badge/License-GPL%20v3%2B-blue.svg)](LICENSE)
+[![Images: CC BY 4.0](https://img.shields.io/badge/Images-CC%20BY%204.0-lightgrey.svg)](images/LICENSE)
+[![Emacs 29.1+](https://img.shields.io/badge/Emacs-29.1%2B-7F5AB6.svg?logo=gnu-emacs&logoColor=white)](https://www.gnu.org/software/emacs/)
+[![Org 9.6+](https://img.shields.io/badge/Org-9.6%2B-77AA99.svg)](https://orgmode.org/)
+[![Version](https://img.shields.io/badge/version-0.8.0-green.svg)](latex-babel.el)
 
 As part of our long-term program to make LaTeX more attractive to Org mode users by including convenient Org mode features, we created this package to support polyglot literate programming in LaTeX.
 This is probably the most significant component of our long-term program.
@@ -16,6 +21,78 @@ The package reuses the language backends that ship with Org (`ob-python`, `ob-R`
 
 Status: version 0.8.0, phases 1 to 8 of the plan in `latex-babel-el-plan.org`.
 See `examples/demo.tex` for a document that was run with `latex-babel-execute-buffer`.
+
+## Table of contents
+
+- [Screenshots](#screenshots)
+- [Example](#example)
+- [Installation](#installation)
+  - [use-package with :vc](#use-package-with-vc-emacs-30-or-newer)
+  - [straight.el](#straightel)
+  - [Manual installation](#manual-installation)
+- [Keys in `latex-babel-mode`](#keys-in-latex-babel-mode)
+- [How it compares with knitr and PythonTeX](#how-it-compares-with-knitr-and-pythontex)
+- [Passing data with `:var`](#passing-data-with-var)
+- [Tangling](#tangling)
+- [Weaving and compiling](#weaving-and-compiling)
+- [Documents split over several files](#documents-split-over-several-files)
+- [Editing a block with `C-c '`](#editing-a-block-with-c-c-)
+- [Inline code](#inline-code)
+- [Tests](#tests)
+- [Update history](#update-history)
+- [License](#license)
+- [Funding](#funding)
+
+## Screenshots
+
+The screenshots show Emacs with `poly-latex-babel-mode`, so the Python code inside each `minted` block is highlighted as Python.
+The line at the bottom of each picture names the key that was pressed.
+
+### Running a block
+
+`C-c C-c` inside a block runs it with org-babel's Python backend.
+A list of rows comes back as a booktabs `tabular` under a `%#+RESULTS:` line.
+
+![C-c C-c runs a Python block and inserts a booktabs table](images/runBlock.gif)
+
+### Inline code
+
+`\lbinline` puts a computed value in the middle of a sentence.
+Here the call reads the table above with `:var` and writes the mean into `\lbresult{...}`.
+
+![C-c C-c on an inline call writes the value into lbresult](images/inlineCode.gif)
+
+### Passing a table with `:var`
+
+A named booktabs table in the document becomes a Python list of rows.
+
+![A Python block reads a named LaTeX table through :var](images/varTable.png)
+
+### Editing in the language's own mode
+
+`C-c '` opens the code in `python-mode` in a separate buffer, and `C-c '` again puts it back.
+
+![The edit buffer round trip with C-c quote](images/editBuffer.gif)
+
+### Tangling with links back to the document
+
+`C-c , t` writes every block with a `:tangle` target to its file.
+With `:comments link`, each piece names its block, so `latex-babel-detangle` can copy edits back.
+
+![A LaTeX document and the Python file tangled from it](images/tangleLinks.png)
+
+### A document split over several files
+
+The chapter on the right has `%!TEX root = ../main.tex`, so `:var lam=wavelength` finds the block in `main.tex`.
+
+![A chapter file reads a value from a block in the main file](images/multiFile.png)
+
+### The compiled PDF
+
+`C-c , m` weaves the document and runs latexmk.
+The `%#+` lines are gone, the code is typeset by minted, the table by booktabs, and the inline value sits in the sentence.
+
+![The PDF compiled from the woven document](images/compiledPdf.png)
 
 ## Example
 
@@ -38,8 +115,11 @@ Load `latex-babel.sty` for the `lbsrc` and `lbresults` environments, or set `lat
 ## Installation
 
 latex-babel needs Emacs 29.1 or newer and Org 9.6 or newer.
-Until the package is on MELPA, install it from GitHub.
-On Emacs 30 or newer, `use-package` can fetch it directly.
+Until the package is on MELPA, install it from GitHub with one of the methods below.
+
+### use-package with :vc (Emacs 30 or newer)
+
+The built-in `:vc` keyword clones the repository, including `latex-babel.sty`.
 
 ```elisp
 (use-package latex-babel
@@ -49,6 +129,34 @@ On Emacs 30 or newer, `use-package` can fetch it directly.
 
 On Emacs 29, run `M-x package-vc-install RET https://github.com/MooersLab/latex-babel-el RET` once.
 Once the package is on MELPA, `M-x package-install RET latex-babel RET` will do.
+
+### straight.el
+
+List `latex-babel.sty` in `:files`, so straight.el keeps the style file next to the code, where `latex-babel-compile` and `latex-babel-copy-sty` look for it.
+
+```elisp
+(straight-use-package
+ '(latex-babel :type git :host github
+               :repo "MooersLab/latex-babel-el"
+               :files ("*.el" "latex-babel.sty")))
+(add-hook 'LaTeX-mode-hook #'latex-babel-mode)
+```
+
+With use-package and straight.el together, the same recipe goes under `:straight`.
+
+```elisp
+(use-package latex-babel
+  :straight (:type git :host github
+             :repo "MooersLab/latex-babel-el"
+             :files ("*.el" "latex-babel.sty"))
+  :hook ((LaTeX-mode latex-mode) . latex-babel-mode)
+  :config
+  (org-babel-do-load-languages 'org-babel-load-languages
+                               '((python . t) (R . t) (shell . t) (emacs-lisp . t))))
+```
+
+### Manual installation
+
 With a local clone, add it to the load path instead.
 
 ```elisp
@@ -352,6 +460,32 @@ The changes in each version are in `CHANGELOG.md`.
 The MELPA recipe that will be submitted is in `melpa/latex-babel`.
 It leaves out `latex-babel-polymode.el`, because MELPA requires every dependency to be declared and latex-babel does not depend on polymode.
 
+## Update history
+
+| Version | Changes | Date |
+|:--------|:--------|:-----|
+| 0.8.0 | Documents split over several files: `%!TEX root` and `TeX-master`, `:var` and noweb across files, inherited `%#+PROPERTY` lines, project weave, run and tangle commands. Screenshots, GIFs and straight.el install examples in the README. 119 tests. | 2026-12-14 |
+| 0.7.0 | Release preparation: GitHub Actions CI on Emacs 29.4 to the snapshot, package-lint, `latex-babel-copy-sty`, CHANGELOG, LICENSE and the MELPA recipe. | 2026-12-14 |
+| 0.6.0 | `C-c '` edit buffer, inline code with `\lbinline`, optional polymode support. | 2026-12-14 |
+| 0.5.0 | Weaving to `-woven.tex`, latexmk and AUCTeX integration. | 2026-12-14 |
+| 0.4.0 | Noweb references, tangling and detangling. | 2026-12-14 |
+| 0.3.0 | `:cache yes` and sessions for Python, R and shell. | 2026-12-14 |
+| 0.2.0 | Tables, lists, raw LaTeX and figures as results, `:var` and file-wide header arguments. | 2026-12-14 |
+| 0.1.0 | Parser, execution through org-babel backends, `C-c C-c` and the minor mode. | 2026-12-14 |
+
+`CHANGELOG.md` has the same history in more detail.
+
 ## License
 
-GPL-3.0-or-later for the Emacs Lisp files. LPPL-1.3c for `latex-babel.sty`.
+- **Code.** The Emacs Lisp files and the tests are licensed under the [GNU General Public License, version 3 or later](LICENSE).
+- **Style file.** `latex-babel.sty` is licensed under the LaTeX Project Public License, version 1.3c.
+- **Images.** The screenshots and animations in `images/` are licensed under the [Creative Commons Attribution 4.0 International License](images/LICENSE) (CC BY 4.0).
+
+Copyright (C) 2026 Blaine Mooers.
+
+## Funding
+
+- NIH: R01 CA242845, R01 AI088011
+- NIH: P30 CA225520 (PI: R. Mannel); P30GM145423 (PI: A. West)
+
+**Questions?** Open an issue on [GitHub](https://github.com/MooersLab/latex-babel-el/issues).

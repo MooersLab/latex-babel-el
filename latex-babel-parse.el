@@ -115,10 +115,22 @@ AFTER is the position just after the \\begin{ENV} text."
     (when (string-match "\\(?:^\\|[ \t]\\):lang[ \t]+\\([^ \t]+\\)" header-string)
       (match-string 1 header-string))))
 
+(defun latex-babel--results-env-p (begin)
+  "Return non-nil when results, not code, follow the \\begin line at BEGIN.
+That is the case when the line above it is a %#+RESULTS: line, as
+for Org text from a Jupyter block shown in a minted org environment."
+  (save-excursion
+    (goto-char begin)
+    (and (zerop (forward-line -1))
+         (let ((case-fold-search t))
+           (looking-at latex-babel--results-line-regexp)))))
+
 (defun latex-babel--parse-block-at-begin ()
   "Parse the source block whose \\begin line the match data describes.
 Point must be at the start of that line.  Return a
-`latex-babel-block', or nil when the block has no \\end line."
+`latex-babel-block', or nil when the block has no \\end line or
+when it sits right under a %#+RESULTS: line, because then it holds
+the results of the block above."
   (let* ((env (match-string-no-properties 1))
          (after (match-end 0))
          (begin (line-beginning-position))
@@ -128,7 +140,8 @@ Point must be at the start of that line.  Return a
          (end-re (concat "^[ \t]*\\\\end{" (regexp-quote env) "}")))
     (save-excursion
       (goto-char body-begin)
-      (when (re-search-forward end-re nil t)
+      (when (and (not (latex-babel--results-env-p begin))
+                 (re-search-forward end-re nil t))
         (let ((body-end (line-beginning-position))
               (end (line-end-position))
               (header-begin begin)

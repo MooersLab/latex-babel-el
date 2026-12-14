@@ -23,6 +23,8 @@
 ;; Several backends (ob-R among them) read results with org-table
 ;; functions and expect Org to be loaded already.
 (require 'org-table)
+
+(declare-function org-mode "org" ())
 (require 'latex-babel-parse)
 (require 'latex-babel-project)
 (require 'latex-babel-ref)
@@ -132,8 +134,66 @@ returns, so that ob-core helpers can read it."
   (or block (latex-babel-block-at-point)
       (user-error "No source block at point")))
 
+(defcustom latex-babel-org-buffer-languages "\\`jupyter\\(?:-\\|\\'\\)"
+  "Regexp for languages whose blocks run inside a temporary Org buffer.
+Some backends, such as emacs-jupyter's jupyter and jupyter-LANG,
+work only in an Org buffer and return their results as Org text.
+latex-babel copies such a block into a hidden Org buffer, runs it
+there synchronously with :async no, and writes the Org text it gets
+back into a minted org block (see `latex-babel-org-results-environment')."
+  :type 'regexp
+  :group 'latex-babel)
+
+(defun latex-babel-org-buffer-language-p (lang)
+  "Return non-nil when blocks in LANG run inside a temporary Org buffer."
+  (and lang latex-babel-org-buffer-languages
+       (string-match-p latex-babel-org-buffer-languages lang)))
+
+(defun latex-babel--org-buffer-params (params)
+  "Return PARAMS to hand to `org-babel-execute-src-block' in an Org buffer.
+:var values are already resolved, noweb references are already
+expanded, and the run is synchronous."
+  (append (list (cons :async "no") (cons :noweb "no") (cons :cache "no"))
+          (cl-remove-if (lambda (p)
+                          (memq (car p) '(:result-params :result-type :async :noweb :cache
+                                                         :colname-names :rowname-names)))
+                        params)))
+
+(defun latex-babel--run-in-org-buffer (block params)
+  "Run BLOCK with PARAMS inside a temporary Org buffer.
+Return the results as the Org text that Org would insert, or nil
+when the block produced none."
+  (let ((lang (latex-babel-block-lang block))
+        (body (latex-babel-block-expanded-body block params :eval))
+        (dir (latex-babel-document-directory)))
+    (with-temp-buffer
+      (setq default-directory dir)
+      (delay-mode-hooks (org-mode))
+      (insert "#+begin_src " lang "\n" body "\n#+end_src\n")
+      (goto-char (point-min))
+      (let ((org-confirm-babel-evaluate nil))
+        (org-babel-execute-src-block nil nil (latex-babel--org-buffer-params params)))
+      (goto-char (point-min))
+      (let ((pos (org-babel-where-is-src-block-result)))
+        (when pos
+          ;; Nothing follows the block in this buffer, so everything after
+          ;; the #+RESULTS: line is results, even raw text whose end Org
+          ;; itself could not tell.
+          (goto-char pos)
+          (forward-line 1)
+          (string-trim-right
+           (buffer-substring-no-properties (point) (point-max))))))))
+
 (defun latex-babel--run (block params)
   "Run BLOCK with processed PARAMS and return the raw result.
+Blocks in `latex-babel-org-buffer-languages' run in a temporary Org
+buffer and return Org text; the rest run directly."
+  (if (latex-babel-org-buffer-language-p (latex-babel-block-lang block))
+      (latex-babel--run-in-org-buffer block params)
+    (latex-babel--run-direct block params)))
+
+(defun latex-babel--run-direct (block params)
+  "Run BLOCK with PARAMS through its org-babel backend in this buffer.
 Handle :dir, the vector and table wrapping of single values, and
 :file output in the same way as `org-babel-execute-src-block'."
   (let* ((lang (or (latex-babel-block-lang block)
@@ -172,10 +232,15 @@ Handle :dir, the vector and table wrapping of single values, and
 
 (defun latex-babel--prepare-params (block extra-params)
   "Return processed parameters for BLOCK with EXTRA-PARAMS.
-Turn a :file extension into a file name as Org does."
+Turn a :file extension into a file name as Org does.  For a language
+in `latex-babel-org-buffer-languages', mark the results as Org text."
   (let ((params (latex-babel-process-params block extra-params)))
     (when (member "file" (cdr (assq :result-params params)))
       (org-babel-generate-file-param (latex-babel-block-name block) params))
+    (when (latex-babel-org-buffer-language-p (latex-babel-block-lang block))
+      ;; The results come back as Org text; show them in a minted org block.
+      (setf (alist-get :result-params params)
+            (cons "org" (remove "org" (alist-get :result-params params)))))
     params))
 
 (defun latex-babel-evaluate-block (block &optional extra-params)

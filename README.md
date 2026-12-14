@@ -5,7 +5,7 @@
 [![Images: CC BY 4.0](https://img.shields.io/badge/Images-CC%20BY%204.0-lightgrey.svg)](images/LICENSE)
 [![Emacs 29.1+](https://img.shields.io/badge/Emacs-29.1%2B-7F5AB6.svg?logo=gnu-emacs&logoColor=white)](https://www.gnu.org/software/emacs/)
 [![Org 9.6+](https://img.shields.io/badge/Org-9.6%2B-77AA99.svg)](https://orgmode.org/)
-[![Version](https://img.shields.io/badge/version-0.8.0-green.svg)](latex-babel.el)
+[![Version](https://img.shields.io/badge/version-0.9.0-green.svg)](latex-babel.el)
 
 As part of our long-term program to make LaTeX more attractive to Org mode users by including convenient Org mode features, we created this package to support polyglot literate programming in LaTeX.
 This is probably the most significant component of our long-term program.
@@ -19,7 +19,7 @@ Org-babel-style literate programming in LaTeX buffers.
 Write a `minted`, `lstlisting`, `Verbatim` or `lbsrc` block in a `.tex` file, press `C-c C-c` inside it, and the results appear below the block.
 The package reuses the language backends that ship with Org (`ob-python`, `ob-R`, `ob-shell` and the rest), so every language that org-babel supports works here.
 
-Status: version 0.8.0, phases 1 to 8 of the plan in `latex-babel-el-plan.org`.
+Status: version 0.9.0, phases 1 to 8 of the plan, plus Jupyter kernels in `latex-babel-el-plan.org`.
 See `examples/demo.tex` for a document that was run with `latex-babel-execute-buffer`.
 
 ## Table of contents
@@ -38,6 +38,7 @@ See `examples/demo.tex` for a document that was run with `latex-babel-execute-bu
 - [Documents split over several files](#documents-split-over-several-files)
 - [Editing a block with `C-c '`](#editing-a-block-with-c-c-)
 - [Inline code](#inline-code)
+- [Jupyter kernels](#jupyter-kernels)
 - [Tests](#tests)
 - [Update history](#update-history)
 - [License](#license)
@@ -86,6 +87,16 @@ With `:comments link`, each piece names its block, so `latex-babel-detangle` can
 The chapter on the right has `%!TEX root = ../main.tex`, so `:var lam=wavelength` finds the block in `main.tex`.
 
 ![A chapter file reads a value from a block in the main file](images/multiFile.png)
+
+### Jupyter kernels
+
+A block with `:lang jupyter-python` (or `jupyter` with `:kernel`) runs through emacs-jupyter, and its Org text comes back inside a minted `org` block.
+
+![A Jupyter block whose Org results land in a minted org block](images/jupyterOrg.gif)
+
+This animation was recorded in a sandbox without a Jupyter kernel.
+For the recording, `jupyter-python` was pointed at Org's `ob-python`, which returns the same kind of Org text (`: ` lines) through the same hidden Org buffer.
+With emacs-jupyter installed, the real kernel answers instead.
 
 ### The compiled PDF
 
@@ -427,6 +438,44 @@ Inline Python without a session needs `return`, because ob-python reports `None`
 LaTeX reads the code as a macro argument, so avoid `%` in inline code.
 `C-c , b` and weaving with evaluation also run the inline calls, except those with `:eval never-export` or `no-export`.
 
+## Jupyter kernels
+
+[emacs-jupyter](https://github.com/emacs-jupyter/jupyter) runs code on any Jupyter kernel, which covers languages that have no org-babel backend of their own.
+Its backend only works inside an Org buffer and returns its results as Org text, so latex-babel treats it specially.
+
+1. Name the kernel with a `:lang` header, and keep the language that minted should typeset on the `\begin` line.
+
+   ```latex
+   %#+name: bragg
+   %#+header: :lang jupyter-python :session py :results output :exports both
+   \begin{minted}{python}
+   import math
+   print(f"d = {1.0332 / (2 * math.sin(math.radians(12.5))):.3f}")
+   \end{minted}
+   ```
+
+   The generic form works too: `%#+header: :lang jupyter :kernel ir :session r1` above `\begin{minted}{r}`.
+2. `C-c C-c` copies the block into a hidden Org buffer, runs it there with `:async no`, and takes the Org text that emacs-jupyter writes under `#+RESULTS:`.
+3. That text goes into a minted `org` block under `%#+RESULTS:`.
+
+   ```latex
+   %#+RESULTS: bragg
+   \begin{minted}{org}
+   : d = 2.387
+   \end{minted}
+   ```
+
+The results block is never mistaken for a source block, because a `\begin` line right under `%#+RESULTS:` always holds results.
+`:var` values, noweb references and `:session` work as for other languages; Jupyter needs `:session`.
+
+Things to know:
+
+- Load emacs-jupyter first, for example with `(org-babel-do-load-languages 'org-babel-load-languages '((jupyter . t)))`, so that the `jupyter-LANG` functions exist.
+- The results are Org text, not LaTeX. Images appear as `[[file:...]]` links in the minted block, not as figures, and tables appear as Org tables.
+- minted needs a Pygments version with the `org` lexer; check with `pygmentize -L lexers | grep org`. Or set `latex-babel-org-results-environment` to `("verbatim" . nil)`.
+- Any block can ask for the same treatment with `:results org`, and `latex-babel-org-buffer-languages` lists the languages that run in the hidden Org buffer.
+- Inline `\lbinline` calls to Jupyter kernels are not supported, because the value would arrive as Org text.
+
 ## Polymode (optional)
 
 With [polymode](https://github.com/polymode/polymode) installed, `poly-latex-babel-mode` shows the code of each `minted`, `lbsrc` and `lstlisting[language=...]` block in its own language mode inside the LaTeX buffer.
@@ -464,6 +513,7 @@ It leaves out `latex-babel-polymode.el`, because MELPA requires every dependency
 
 | Version | Changes | Date |
 |:--------|:--------|:-----|
+| 0.9.0 | Jupyter kernels through emacs-jupyter: `jupyter` and `jupyter-LANG` blocks run synchronously in a hidden Org buffer, and their Org text results go into a minted `org` block. New `:results org`. GIF of the Jupyter workflow. 125 tests. | 2026-12-14 |
 | 0.8.0 | Documents split over several files: `%!TEX root` and `TeX-master`, `:var` and noweb across files, inherited `%#+PROPERTY` lines, project weave, run and tangle commands. Screenshots, GIFs and straight.el install examples in the README. 119 tests. | 2026-12-14 |
 | 0.7.0 | Release preparation: GitHub Actions CI on Emacs 29.4 to the snapshot, package-lint, `latex-babel-copy-sty`, CHANGELOG, LICENSE and the MELPA recipe. | 2026-12-14 |
 | 0.6.0 | `C-c '` edit buffer, inline code with `\lbinline`, optional polymode support. | 2026-12-14 |

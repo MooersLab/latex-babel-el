@@ -3,6 +3,14 @@
 All notable changes to latex-babel-el are listed here.
 Versions follow the phases of `latex-babel-el-plan.org`.
 
+## 0.9.0 (2026-12-14)
+
+- Jupyter kernels through emacs-jupyter: blocks whose language matches `latex-babel-org-buffer-languages` (by default `jupyter` and `jupyter-LANG`) run synchronously (`:async no`) in a hidden Org buffer.
+- Their Org text results go into `\begin{minted}{org}` under `%#+RESULTS:`; `latex-babel-org-results-environment` changes the environment.
+- `:results org` gives the same minted org results for any language.
+- A `\begin` line right under `%#+RESULTS:` is never read as a source block.
+- README: Jupyter section, `images/jupyterOrg.gif` and `images/jupyterPdf.png`.
+
 ## 0.8.0 (2026-12-14)
 
 - Documents split over several files: the main file comes from a `%!TEX root` comment or AUCTeX's `TeX-master`.

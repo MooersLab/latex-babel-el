@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026 Blaine Mooers
 
 ;; Author: Blaine Mooers <blaine-mooers@ou.edu>
-;; Version: 0.8.0
+;; Version: 0.9.0
 ;; Package-Requires: ((emacs "29.1") (org "9.6"))
 ;; Keywords: tex, tools, languages
 ;; URL: https://github.com/MooersLab/latex-babel-el
@@ -47,6 +47,11 @@
 ;; The package does not implement any language itself.  It calls the
 ;; language backends that ship with Org (ob-python, ob-R, ob-shell and
 ;; the rest), so every language that org-babel supports works here.
+;;
+;; Jupyter kernels work through emacs-jupyter: give the block a header
+;; such as :lang jupyter-python :session py.  Such blocks run in a
+;; hidden Org buffer, and their Org text results are written into a
+;; \begin{minted}{org} block.
 
 ;;; Code:
 

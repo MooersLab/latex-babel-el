@@ -169,6 +169,26 @@ With :caption or :label in PARAMS the tabular goes in a table float."
             (mapconcat (lambda (x) (concat "\\item " (format "%s" x))) items "\n")
             "\n\\end{itemize}")))
 
+(defcustom latex-babel-org-results-environment '("minted" . "org")
+  "Environment for results that are Org text, as (ENV . ARGUMENT).
+Results with :results org, and every result of a Jupyter block, go
+into \\begin{ENV}{ARGUMENT}, so the default writes a minted block
+in the org language.  Set ARGUMENT to nil for an environment that
+takes no argument, such as (\"verbatim\" . nil)."
+  :type '(cons (string :tag "Environment") (choice (string :tag "Argument") (const nil)))
+  :group 'latex-babel)
+
+(defun latex-babel-format-org (value)
+  "Return VALUE, which is Org text, in `latex-babel-org-results-environment'."
+  (let* ((env (car latex-babel-org-results-environment))
+         (arg (cdr latex-babel-org-results-environment))
+         (text (string-trim-right (latex-babel-value-to-string value))))
+    (when (string-match-p (concat "^[ \t]*\\\\end{" (regexp-quote env) "}") text)
+      (user-error "Result contains \\end{%s}, which would break the document" env))
+    (concat "\\begin{" env "}" (if arg (concat "{" arg "}") "") "\n"
+            (if (string-empty-p text) "" (concat text "\n"))
+            "\\end{" env "}")))
+
 (defun latex-babel-format-raw (value)
   "Return VALUE as raw LaTeX between comment fences."
   (let ((text (latex-babel-value-to-string value)))
@@ -205,6 +225,7 @@ figure float when :caption or :label is given."
   "Return the LaTeX text for VALUE, chosen by the :result-params in PARAMS."
   (let ((rp (cdr (assq :result-params params))))
     (cond
+     ((member "org" rp) (latex-babel-format-org value))
      ((member "file" rp) (latex-babel-format-file (format "%s" value) params))
      ((or (member "raw" rp) (member "latex" rp)) (latex-babel-format-raw value))
      ((member "list" rp) (latex-babel-format-list value))

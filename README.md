@@ -1,0 +1,322 @@
+# latex-babel-el
+
+[![test](https://github.com/MooersLab/latex-babel-el/actions/workflows/test.yml/badge.svg)](https://github.com/MooersLab/latex-babel-el/actions/workflows/test.yml)
+
+As part of our long-term program to make LaTeX more attractive to Org mode users by including convenient Org mode features, we created this package to support polyglot literate programming in LaTeX.
+This is probably the most significant component of our long-term program.
+Presently there is only support for single-language literate programming via pythontex.
+The LaTeX ecosystem needs support for polyglot literate programming.
+Our approach is limited in scope to the Emacs text editor.
+However, this package should run inside of VS Code through the scimax4vscode package by John Kitchin.
+Our approach builds on the approach used with org-babel for Org mode.
+
+Org-babel-style literate programming in LaTeX buffers.
+Write a `minted`, `lstlisting`, `Verbatim` or `lbsrc` block in a `.tex` file, press `C-c C-c` inside it, and the results appear below the block.
+The package reuses the language backends that ship with Org (`ob-python`, `ob-R`, `ob-shell` and the rest), so every language that org-babel supports works here.
+
+Status: version 0.7.0, phases 1 to 7 of the plan in `latex-babel-el-plan.org`.
+See `examples/demo.tex` for a document that was run with `latex-babel-execute-buffer`.
+
+## Example
+
+```latex
+%#+name: answer
+%#+header: :results output :session py
+\begin{minted}{python}
+x = 21
+print(x * 2)
+\end{minted}
+%#+RESULTS: answer
+\begin{lbresults}
+42
+\end{lbresults}
+```
+
+The `%#+` lines are LaTeX comments, so the document compiles without Emacs.
+Load `latex-babel.sty` for the `lbsrc` and `lbresults` environments, or set `latex-babel-results-environment` to `"verbatim"`.
+
+## Installation
+
+latex-babel needs Emacs 29.1 or newer and Org 9.6 or newer.
+Until the package is on MELPA, install it from GitHub.
+On Emacs 30 or newer, `use-package` can fetch it directly.
+
+```elisp
+(use-package latex-babel
+  :vc (:url "https://github.com/MooersLab/latex-babel-el" :rev :newest)
+  :hook ((LaTeX-mode latex-mode) . latex-babel-mode))
+```
+
+On Emacs 29, run `M-x package-vc-install RET https://github.com/MooersLab/latex-babel-el RET` once.
+Once the package is on MELPA, `M-x package-install RET latex-babel RET` will do.
+With a local clone, add it to the load path instead.
+
+```elisp
+(add-to-list 'load-path "/path/to/latex-babel-el")
+(require 'latex-babel)
+(org-babel-do-load-languages 'org-babel-load-languages
+                             '((python . t) (shell . t) (emacs-lisp . t)))
+(add-hook 'LaTeX-mode-hook #'latex-babel-mode)   ; AUCTeX
+(add-hook 'latex-mode-hook #'latex-babel-mode)   ; built-in mode
+```
+
+### Where LaTeX finds latex-babel.sty
+
+`latex-babel.sty` is installed with the Emacs Lisp files.
+`C-c , m` (`latex-babel-compile`) tells LaTeX to look in that folder, so nothing else is needed there.
+For AUCTeX or latexmk runs outside Emacs, `M-x latex-babel-copy-sty` copies the style file next to the document.
+`latex-babel-sty-file` returns its full name, if you prefer to add the folder to `TEXINPUTS` yourself.
+
+## Keys in `latex-babel-mode`
+
+| Key         | Command                                                          |
+|-------------|------------------------------------------------------------------|
+| `C-c C-c`   | Run the block or inline call at point. Elsewhere, run the usual command. |
+| `C-c '`     | Edit the block at point in its language's mode. Elsewhere, run the usual command. |
+| `C-u C-c C-c` | Run the block even when its cached results are up to date.     |
+| `C-c , e`   | `latex-babel-execute-src-block`                                  |
+| `C-c , b`   | `latex-babel-execute-buffer` (skips blocks with `:eval never`)   |
+| `C-c , n`   | `latex-babel-next-src-block`                                     |
+| `C-c , p`   | `latex-babel-previous-src-block`                                 |
+| `C-c , k`   | `latex-babel-remove-result`                                      |
+| `C-c , z`   | `latex-babel-switch-to-session` (`C-u` loads `:var` values first) |
+| `C-c , l`   | `latex-babel-load-in-session` (send the block to its session)     |
+| `C-c , c`   | `latex-babel-clear-cache`                                         |
+| `C-c , t`   | `latex-babel-tangle` (`C-u` tangles to one file only)              |
+| `C-c , w`   | `latex-babel-weave` (`C-u` runs the blocks first)                  |
+| `C-c , m`   | `latex-babel-compile` (weave, then latexmk; `C-u` runs blocks first) |
+| `C-c , v`   | `latex-babel-expand-src-block` (show the block with noweb expanded) |
+| `C-c , i`   | `latex-babel-execute-inline-buffer` (run every inline call)        |
+
+## How it compares with knitr and PythonTeX
+
+| Tool        | Languages                | Where code runs          | Results live in       |
+|-------------|--------------------------|--------------------------|-----------------------|
+| knitr       | R first, others through engines | when the `.Rnw` file is knitted | the generated `.tex` |
+| PythonTeX   | Python, plus a few others | during the LaTeX run     | PythonTeX's cache     |
+| latex-babel | every org-babel language  | in Emacs, block by block, or at weave time | the `.tex` source itself |
+
+Because the results are written into the document, a co-author without Emacs can still compile it.
+
+## What results look like
+
+| Value or header                          | Inserted LaTeX                                                     |
+|------------------------------------------|--------------------------------------------------------------------|
+| string, number, `:results output`        | `lbresults` verbatim environment                                   |
+| list of lists, `:results table`          | booktabs `tabular` (header row when the second row is `hline`)     |
+| table plus `:caption` or `:label`        | `table` float with `\centering`, `\caption` and `\label`          |
+| `:results list`                          | `itemize`                                                          |
+| `:results raw` or `:results latex`       | the text itself, between `%#+begin_raw_results` fences             |
+| `:results file :file x.png`              | `\includegraphics` (`:width`, `:caption`, `:label` add options)    |
+| `:results file :file x.tex`              | `\input{x}`                                                        |
+| `:results file :file x.txt`              | `\VerbatimInput{x.txt}`                                            |
+| `:results silent` or `none`              | nothing in the buffer                                              |
+
+Table cells are escaped for LaTeX. Set `latex-babel-escape-table-cells` to nil when cells hold LaTeX markup on purpose.
+
+## Passing data with `:var`
+
+```latex
+%#+name: measurements
+\begin{tabular}{lr}
+\toprule
+sample & value \\
+\midrule
+A & 1.5 \\
+\bottomrule
+\end{tabular}
+
+%#+header: :var data=measurements :colnames yes
+\begin{minted}{python}
+[[name, 2 * v] for name, v in data]
+\end{minted}
+```
+
+A `:var` value can be a literal (`n=5`, `s="text"`, `l='(1 2)`), the name of a source block (the block runs), the name of a `tabular` (also inside a `table` float), or the name on a `%#+RESULTS:` line.
+As in Org, `name(n=3)` passes arguments to a block and `name[1:2,0]` picks rows and columns.
+Circular references are caught.
+
+## File-wide defaults
+
+```latex
+%#+PROPERTY: header-args :results output
+%#+PROPERTY: header-args:python :session main
+```
+
+The block's own `%#+header:` lines win over these.
+With a Python `:session`, write the value as the last expression, not with `return`, because that is how ob-python sessions work.
+
+## Sessions
+
+`:session NAME` keeps one interpreter running between blocks, so a variable set in one block is visible in the next.
+The language backend from Org runs the session, so sessions work for every language whose ob- library supports them.
+The tests check Python, bash and R (R sessions need ESS).
+`C-c , z` opens the session buffer of the block at point.
+
+## Caching
+
+With `:cache yes` the results line carries a SHA-1 fingerprint of the code, its `:var` inputs, and the header arguments that change the result:
+
+```latex
+%#+RESULTS[4f1c0a...]: fit
+```
+
+When the fingerprint still matches, `C-c C-c` and `C-c , b` do not run the block again, and a `:var` reference to the block reads the stored results.
+Editing the code or an input table changes the fingerprint.
+`C-u C-c C-c` runs the block anyway, and `C-c , c` removes every stored fingerprint.
+
+## Noweb references
+
+With `:noweb yes`, a line such as `<<load-data>>` is replaced by the body of the block named `load-data`, or by every block with `:noweb-ref load-data`, joined in order.
+`<<load-data()>>` runs the block and inserts its result, and `<<square(n=3)>>` passes arguments.
+Text in front of a reference repeats on each inserted line, so indentation and comment markers are kept.
+
+```latex
+%#+name: helper
+\begin{minted}{python}
+def sq(v):
+    return v * v
+\end{minted}
+
+%#+header: :noweb yes :tangle analysis.py
+\begin{minted}{python}
+<<helper>>
+print(sq(4))
+\end{minted}
+```
+
+`:noweb tangle` expands references only when tangling, and `:noweb eval` only when running.
+Circular references are caught.
+With `:cache yes`, a change in an included block also changes the fingerprint of the block that includes it.
+
+## Tangling
+
+`C-c , t` writes every block that has a `:tangle` target to its file.
+Blocks for the same file are joined in document order.
+
+| Header                 | Effect                                                                        |
+|------------------------|-------------------------------------------------------------------------------|
+| `:tangle yes`          | write to the document name with the language extension, such as `paper.py`   |
+| `:tangle path/x.py`    | write to that file, relative to the document                                  |
+| `:mkdirp yes`          | create missing folders                                                        |
+| `:shebang #!/bin/sh`   | add the line at the top and make the file executable                          |
+| `:comments link`       | wrap each block in begin and end comments that name the document and the block |
+| `:var n=4`             | write the assignment in the target language before the code                   |
+| `:padline no`          | no blank line between blocks                                                  |
+
+For a whole document, use a file-wide default such as `%#+PROPERTY: header-args:python :tangle yes`.
+From a shell or Makefile, run `emacs --batch -L /path/to/latex-babel-el -l latex-babel --eval '(latex-babel-tangle-file "paper.tex")'`.
+
+### Detangling
+
+When a file was tangled with `:comments link`, open it, edit the code, and run `M-x latex-babel-detangle`.
+Each block between its begin and end comments is copied back into the document, and the original indentation is kept.
+Save the document afterward to keep the change.
+Blocks are matched by their `%#+name:`, or by their position in the document when they have no name, so name the blocks you plan to detangle.
+
+## Weaving and compiling
+
+The document `paper.tex` keeps the code, the header comments and the results.
+Weaving writes `paper-woven.tex`, which is what LaTeX compiles; `paper.tex` itself is never changed.
+For each block, `:exports` decides what the reader sees.
+
+| `:exports`        | In the woven file           |
+|-------------------|-----------------------------|
+| `code` (default)  | the code only               |
+| `results`         | the results only            |
+| `both`            | the code, then the results  |
+| `none`            | nothing                     |
+
+All `%#+` lines are removed, and ordinary `%` comments stay.
+In shown code, noweb references are expanded with `:noweb yes`, removed with `:noweb strip-export`, and left as written otherwise.
+A block that should show results but has none produces a warning that names its line.
+
+By default the weave uses the results already in the document, so no code runs.
+With `C-u`, or with `latex-babel-weave-evaluate` set to t, the blocks run first in a copy of the document; blocks with `:eval no-export` or `never-export` are skipped, and up-to-date cached blocks are not run again.
+
+There are three ways to compile.
+In each, the PDF keeps the document's name (`paper.pdf`), because latexmk is called with `-jobname`.
+
+1. `C-c , m` saves, weaves and runs latexmk in a `*compilation*` buffer.
+   The options come from `latex-babel-latexmk-options` (default `-pdf -interaction=nonstopmode -shell-escape`; minted needs `-shell-escape`).
+2. AUCTeX: add `(add-hook 'LaTeX-mode-hook #'latex-babel-auctex-setup)`.
+   A new `LaTeX-Babel` entry appears in AUCTeX's `C-c C-c` menu, and AUCTeX's View command finds the PDF as usual.
+3. latexmk on its own: copy `examples/latexmkrc` next to the document and edit its two paths.
+   Then `latexmk paper.tex` weaves before every pdflatex run, and `LATEX_BABEL_EVALUATE=1 latexmk paper.tex` runs the blocks too.
+
+Error line numbers in the LaTeX log refer to `paper-woven.tex`.
+Only the main file is woven; files pulled in with `\input` are compiled as written.
+
+## Editing a block with `C-c '`
+
+`C-c '` inside a block opens its code in a separate buffer that uses the language's own major mode, such as `python-mode` or `ess-r-mode`.
+Indentation, completion and highlighting then work as in a normal source file.
+Think of it as a workbench beside the bookshelf: you take one recipe card down, work on it with the right tools, and put it back in the same slot.
+
+| Key in the edit buffer | Effect                                              |
+|------------------------|-----------------------------------------------------|
+| `C-c '`                | copy the code back and close the edit buffer        |
+| `C-c C-k`              | close the edit buffer and discard the changes       |
+| `C-x C-s`              | copy the code back and save the document            |
+
+The indentation of the block is removed in the edit buffer and put back afterward.
+A second `C-c '` on the same block returns to the same edit buffer.
+`latex-babel-edit-window-setup` chooses between another window (the default) and the current window.
+
+## Inline code
+
+Inline code puts a computed value in the middle of a sentence, like Org's `src_python{...}`.
+
+```latex
+The mean is \lbinline{python}{return round(sum([1, 2, 4]) / 3, 2)}.
+```
+
+`C-c C-c` on the call (or `C-c , i` for every call) writes the value right after it.
+
+```latex
+The mean is \lbinline{python}{return round(sum([1, 2, 4]) / 3, 2)}\lbresult{2.33}.
+```
+
+`latex-babel.sty` makes `\lbinline` print nothing and `\lbresult` print its argument, so the reader sees "The mean is 2.33."
+Header arguments go in an optional first argument, as in `\lbinline[:session py :results raw]{python}{...}`.
+Values are escaped for LaTeX (`%` becomes `\%`) unless `:results raw` or `:results latex` is given, and `:results silent` writes nothing.
+Inline Python without a session needs `return`, because ob-python reports `None` for a bare expression.
+LaTeX reads the code as a macro argument, so avoid `%` in inline code.
+`C-c , b` and weaving with evaluation also run the inline calls, except those with `:eval never-export` or `no-export`.
+
+## Polymode (optional)
+
+With [polymode](https://github.com/polymode/polymode) installed, `poly-latex-babel-mode` shows the code of each `minted`, `lbsrc` and `lstlisting[language=...]` block in its own language mode inside the LaTeX buffer.
+
+```elisp
+(require 'latex-babel-polymode)
+(add-hook 'poly-latex-babel-mode-hook #'latex-babel-mode)
+;; Then M-x poly-latex-babel-mode, or for every .tex file:
+;; (add-to-list 'auto-mode-alist '("\\.tex\\'" . poly-latex-babel-mode))
+```
+
+latex-babel does not depend on polymode; `C-c '` gives the same tools in a separate buffer.
+
+## Tests
+
+```sh
+make test       # ERT suite
+make compile    # byte-compile with warnings as errors
+make checkdoc   # fails on any checkdoc warning
+make deps       # install package-lint, polymode and ESS into .deps
+make lint       # package-lint (run make deps once first)
+make where-ess  # show where ESS, AUCTeX, polymode and package-lint were found
+```
+
+GitHub Actions runs the same steps on Emacs 29.4, 30.2, 31.1 and the development snapshot, and once more with the newest Org from GNU ELPA.
+To test against another Org on your own machine, pass its folder, as in `make test ORG_DIR=/path/to/org/lisp`.
+
+The polymode test and the polymode file's compile step run only when polymode is found; override with `make test POLYMODE_DIR=/path/to/polymode`.
+
+The changes in each version are in `CHANGELOG.md`.
+The MELPA recipe that will be submitted is in `melpa/latex-babel`.
+It leaves out `latex-babel-polymode.el`, because MELPA requires every dependency to be declared and latex-babel does not depend on polymode.
+
+## License
+
+GPL-3.0-or-later for the Emacs Lisp files. LPPL-1.3c for `latex-babel.sty`.

@@ -1,0 +1,231 @@
+;;; latex-babel-test.el --- ERT tests for latex-babel -*- lexical-binding: t; -*-
+
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;;; Commentary:
+
+;; Run with "make test" from the repository root.  Each test builds a
+;; small LaTeX buffer, puts point somewhere, and checks what latex-babel
+;; does.  Tests that need Python are skipped when python3 is missing.
+
+;;; Code:
+
+(require 'ert)
+(require 'latex-babel)
+(require 'ob-emacs-lisp)
+(require 'ob-shell)
+
+(defmacro latex-babel-test-with-buffer (text &rest body)
+  "Run BODY in a buffer that holds TEXT, with `latex-babel-mode' on.
+The buffer stays in `fundamental-mode', because latex-babel does not
+need a TeX major mode, and a broken TeX mode on the test machine must
+not make every test fail.
+Point starts where TEXT has the marker -!-, or at the start of the
+buffer when there is no marker.  Confirmation prompts are off."
+  (declare (indent 1) (debug t))
+  `(with-temp-buffer
+     (latex-babel-mode 1)
+     (insert ,text)
+     (goto-char (point-min))
+     (if (search-forward "-!-" nil t)
+         (replace-match "")
+       (goto-char (point-min)))
+     (let ((latex-babel-confirm-evaluate nil))
+       ,@body)))
+
+(defun latex-babel-test--python-p ()
+  "Return non-nil when a Python interpreter is available."
+  (executable-find (if (boundp 'org-babel-python-command)
+                       org-babel-python-command
+                     "python3")))
+
+;;; Parsing
+
+(ert-deftest latex-babel-test-parse-minted ()
+  "A minted block with a name and headers is read correctly."
+  (latex-babel-test-with-buffer
+      "Text.\n%#+name: answer\n%#+header: :results output\n%#+header: :session s1\n\\begin{minted}[linenos]{python}\n  print(42)-!-\n\\end{minted}\nMore text.\n"
+    (let ((b (latex-babel-block-at-point)))
+      (should b)
+      (should (equal (latex-babel-block-lang b) "python"))
+      (should (equal (latex-babel-block-name b) "answer"))
+      (should (equal (latex-babel-block-body b) "print(42)"))
+      (should (equal (latex-babel-block-env b) "minted"))
+      (should (equal (latex-babel-block-header-string b)
+                     ":results output :session s1")))))
+
+(ert-deftest latex-babel-test-parse-lstlisting ()
+  "The language of an lstlisting block comes from language=."
+  (latex-babel-test-with-buffer
+      "\\begin{lstlisting}[caption=Demo, language=Python]\nprint(1)-!-\n\\end{lstlisting}\n"
+    (should (equal (latex-babel-block-lang (latex-babel-block-at-point))
+                   "python"))))
+
+(ert-deftest latex-babel-test-parse-lbsrc-and-alias ()
+  "An lbsrc block with minted style names maps to org-babel names."
+  (latex-babel-test-with-buffer
+      "\\begin{lbsrc}{elisp}\n(+ 1 2)-!-\n\\end{lbsrc}\n"
+    (should (equal (latex-babel-block-lang (latex-babel-block-at-point))
+                   "emacs-lisp"))))
+
+(ert-deftest latex-babel-test-parse-lang-header ()
+  "A :lang header gives the language of a Verbatim block."
+  (latex-babel-test-with-buffer
+      "%#+header: :lang sh\n\\begin{Verbatim}\necho hi-!-\n\\end{Verbatim}\n"
+    (should (equal (latex-babel-block-lang (latex-babel-block-at-point))
+                   "sh"))))
+
+(ert-deftest latex-babel-test-point-on-header-line ()
+  "Point on a header comment line counts as inside the block."
+  (latex-babel-test-with-buffer
+      "%#+name: x-!-\n\\begin{minted}{python}\npass\n\\end{minted}\n"
+    (should (equal (latex-babel-block-name (latex-babel-block-at-point)) "x"))))
+
+(ert-deftest latex-babel-test-point-outside-block ()
+  "Point after a block is not inside it."
+  (latex-babel-test-with-buffer
+      "\\begin{minted}{python}\npass\n\\end{minted}\nPlain text-!- here.\n"
+    (should-not (latex-babel-block-at-point))))
+
+(ert-deftest latex-babel-test-other-environments-ignored ()
+  "Environments that are not source blocks are ignored."
+  (latex-babel-test-with-buffer
+      "\\begin{itemize}\n\\item one-!-\n\\end{itemize}\n"
+    (should-not (latex-babel-block-at-point))))
+
+(ert-deftest latex-babel-test-map-src-blocks ()
+  "All blocks in the buffer are visited in order."
+  (latex-babel-test-with-buffer
+      "\\begin{minted}{python}\na\n\\end{minted}\n\\begin{lbsrc}{bash}\nb\n\\end{lbsrc}\n"
+    (should (equal (latex-babel-map-src-blocks #'latex-babel-block-body)
+                   '("a" "b")))))
+
+;;; Running and results
+
+(ert-deftest latex-babel-test-execute-elisp-value ()
+  "An Emacs Lisp block returns its value and inserts results."
+  (latex-babel-test-with-buffer
+      "%#+name: sum\n\\begin{minted}{elisp}\n(* 6 7)-!-\n\\end{minted}\nAfter.\n"
+    (should (equal (latex-babel-execute-src-block) 42))
+    (should (equal (buffer-string)
+                   "%#+name: sum\n\\begin{minted}{elisp}\n(* 6 7)\n\\end{minted}\n%#+RESULTS: sum\n\\begin{lbresults}\n42\n\\end{lbresults}\nAfter.\n"))))
+
+(ert-deftest latex-babel-test-execute-replaces-old-result ()
+  "Running a block twice leaves one results region."
+  (latex-babel-test-with-buffer
+      "\\begin{minted}{elisp}\n(+ 1 1)-!-\n\\end{minted}\n\n%#+RESULTS:\n\\begin{lbresults}\nold\n\\end{lbresults}\nAfter.\n"
+    (latex-babel-execute-src-block)
+    (should (equal (buffer-string)
+                   "\\begin{minted}{elisp}\n(+ 1 1)\n\\end{minted}\n\n%#+RESULTS:\n\\begin{lbresults}\n2\n\\end{lbresults}\nAfter.\n"))))
+
+(ert-deftest latex-babel-test-execute-shell-output ()
+  "A shell block with :results output captures standard output."
+  (latex-babel-test-with-buffer
+      "%#+header: :results output\n\\begin{minted}{bash}\necho hello\necho world-!-\n\\end{minted}\n"
+    (latex-babel-execute-src-block)
+    (should (string-match-p "\\\\begin{lbresults}\nhello\nworld\n\\\\end{lbresults}"
+                            (buffer-string)))))
+
+(ert-deftest latex-babel-test-literal-var ()
+  "A literal :var value reaches the backend."
+  (latex-babel-test-with-buffer
+      "%#+header: :var n=5\n\\begin{minted}{elisp}\n(* n 2)-!-\n\\end{minted}\n"
+    (should (equal (latex-babel-execute-src-block) 10))))
+
+(ert-deftest latex-babel-test-missing-var-name ()
+  "A :var reference to a name that does not exist gives a clear error."
+  (latex-babel-test-with-buffer
+      "%#+header: :var n=other\n\\begin{minted}{elisp}\nn-!-\n\\end{minted}\n"
+    (should-error (latex-babel-execute-src-block) :type 'user-error)))
+
+(ert-deftest latex-babel-test-results-silent ()
+  "With :results silent the buffer does not change."
+  (latex-babel-test-with-buffer
+      "%#+header: :results silent\n\\begin{minted}{elisp}\n(+ 2 2)-!-\n\\end{minted}\n"
+    (let ((before (buffer-string)))
+      (should (equal (latex-babel-execute-src-block) 4))
+      (should (equal (buffer-string) before)))))
+
+(ert-deftest latex-babel-test-eval-never ()
+  "With :eval never the block does not run."
+  (latex-babel-test-with-buffer
+      "%#+header: :eval never\n\\begin{minted}{elisp}\n(error \"ran\")-!-\n\\end{minted}\n"
+    (should-error (latex-babel-execute-src-block) :type 'user-error)))
+
+(ert-deftest latex-babel-test-unknown-language ()
+  "A language without a backend gives a clear error."
+  (latex-babel-test-with-buffer
+      "\\begin{minted}{nosuchlang}\nx-!-\n\\end{minted}\n"
+    (should-error (latex-babel-execute-src-block) :type 'user-error)))
+
+(ert-deftest latex-babel-test-remove-result ()
+  "Removing results restores the original text."
+  (latex-babel-test-with-buffer
+      "\\begin{minted}{elisp}\n(+ 1 1)-!-\n\\end{minted}\nAfter.\n"
+    (let ((before (buffer-string)))
+      (latex-babel-execute-src-block)
+      (should-not (equal (buffer-string) before))
+      (latex-babel-remove-result)
+      (should (equal (buffer-string) before)))))
+
+(ert-deftest latex-babel-test-malformed-results-refused ()
+  "Results without a closing \\end line are never overwritten."
+  (latex-babel-test-with-buffer
+      "\\begin{minted}{elisp}\n1-!-\n\\end{minted}\n%#+RESULTS:\n\\begin{lbresults}\nno end here\n"
+    (should-error (latex-babel-execute-src-block) :type 'user-error)))
+
+(ert-deftest latex-babel-test-navigation ()
+  "Next and previous commands move between blocks."
+  (latex-babel-test-with-buffer
+      "Intro.\n\\begin{minted}{python}\na\n\\end{minted}\nMiddle.\n\\begin{lbsrc}{bash}\nb\n\\end{lbsrc}\n"
+    (latex-babel-next-src-block)
+    (should (looking-at "\\\\begin{minted}"))
+    (latex-babel-next-src-block)
+    (should (looking-at "\\\\begin{lbsrc}"))
+    (latex-babel-previous-src-block)
+    (should (looking-at "\\\\begin{minted}"))))
+
+(ert-deftest latex-babel-test-python-output ()
+  "A Python block with :results output works through ob-python."
+  (skip-unless (latex-babel-test--python-p))
+  (require 'ob-python)
+  (latex-babel-test-with-buffer
+      "%#+header: :results output\n\\begin{minted}{python}\nx = 21\nprint(x * 2)-!-\n\\end{minted}\n"
+    (latex-babel-execute-src-block)
+    (should (string-match-p "\\\\begin{lbresults}\n42\n\\\\end{lbresults}"
+                            (buffer-string)))))
+
+(ert-deftest latex-babel-test-python-session ()
+  "Two Python blocks share state through :session."
+  (skip-unless (latex-babel-test--python-p))
+  (require 'ob-python)
+  (latex-babel-test-with-buffer
+      "%#+header: :session lbtest :results output\n\\begin{minted}{python}\ny = 7\n\\end{minted}\n\n%#+header: :session lbtest :results output\n\\begin{minted}{python}\nprint(y * 6)\n\\end{minted}\n"
+    (unwind-protect
+        (progn
+          (latex-babel-next-src-block)
+          (forward-line 1)
+          (latex-babel-execute-src-block)
+          (latex-babel-next-src-block)
+          (forward-line 1)
+          (latex-babel-execute-src-block)
+          (should (string-match-p "\\\\begin{lbresults}\n42\n\\\\end{lbresults}"
+                                  (buffer-string))))
+      (let ((buf (get-buffer "*lbtest*")))
+        (when buf
+          (let ((kill-buffer-query-functions nil))
+            (kill-buffer buf)))))))
+
+(ert-deftest latex-babel-test-ctrl-c-ctrl-c-fallback ()
+  "Outside a block, C-c C-c runs the command it had before."
+  (latex-babel-test-with-buffer
+      "Plain text-!-.\n"
+    (let* ((called nil)
+           (parent (make-sparse-keymap)))
+      (define-key parent (kbd "C-c C-c") (lambda () (interactive) (setq called t)))
+      (use-local-map parent)
+      (latex-babel-ctrl-c-ctrl-c)
+      (should called))))
+
+(provide 'latex-babel-test)
+;;; latex-babel-test.el ends here

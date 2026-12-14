@@ -1,0 +1,311 @@
+;;; latex-babel-parse.el --- Find and read source blocks in LaTeX -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Blaine Mooers
+
+;; Author: Blaine Mooers <blaine-mooers@ou.edu>
+;; URL: https://github.com/MooersLab/latex-babel-el
+
+;; This file is not part of GNU Emacs.
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;;; Commentary:
+
+;; This file is the "waiter" of latex-babel.  It finds the source block
+;; at point, reads its %#+ header comments, works out the language, and
+;; records where the block and its results live in the buffer.  It does
+;; not run anything.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'subr-x)
+(require 'org-macs)
+(require 'latex-babel-project)
+
+(defcustom latex-babel-src-environments
+  '(("minted" . argument)
+    ("lbsrc" . argument)
+    ("lstlisting" . language-option)
+    ("Verbatim" . nil))
+  "LaTeX environments that latex-babel treats as source blocks.
+Each entry is (ENVIRONMENT . METHOD).  METHOD says where the
+language name is written.  The symbol `argument' means the first
+mandatory argument, as in \\begin{minted}{python}.  The symbol
+`language-option' means a language= key in the optional argument,
+as in \\begin{lstlisting}[language=Python].  nil means that the
+block must name its language with a :lang header argument."
+  :type '(alist :key-type (string :tag "Environment")
+                :value-type (choice (const :tag "Mandatory argument" argument)
+                                    (const :tag "language= option" language-option)
+                                    (const :tag "Only :lang header" nil)))
+  :group 'latex-babel)
+
+(defcustom latex-babel-language-aliases
+  '(("py" . "python")
+    ("python3" . "python")
+    ("r" . "R")
+    ("s" . "R")
+    ("elisp" . "emacs-lisp")
+    ("emacs" . "emacs-lisp")
+    ("jl" . "julia")
+    ("console" . "shell"))
+  "Map language names used by minted or listings to org-babel names.
+Matching ignores case.  A name that is not listed is passed on
+unchanged after it is turned into lower case."
+  :type '(alist :key-type string :value-type string)
+  :group 'latex-babel)
+
+(defconst latex-babel--header-line-regexp
+  "^[ \t]*%#\\+\\(name\\|headers?\\):[ \t]*\\(.*?\\)[ \t]*$"
+  "Regexp for a %#+name: or %#+header: comment line.")
+
+(defconst latex-babel--results-line-regexp
+  "^[ \t]*%#\\+RESULTS\\(?:\\[\\([^]\n]*\\)\\]\\)?:[ \t]*\\(.*?\\)[ \t]*$"
+  "Regexp for a %#+RESULTS: comment line.
+Group 1 is an optional cache hash and group 2 the block name.")
+
+(cl-defstruct (latex-babel-block (:constructor latex-babel-block--create)
+                                 (:copier nil))
+  "A source block found in a LaTeX buffer.
+All positions are buffer positions at the time of parsing."
+  lang          ; org-babel language name, or nil if unknown
+  body          ; the code, with common indentation removed
+  header-string ; all %#+header: text joined by spaces
+  name          ; value of %#+name:, or nil
+  env           ; environment name, such as \"minted\"
+  header-begin  ; start of the first header comment line
+  begin         ; start of the \begin line
+  end           ; end of the \end line
+  body-begin    ; start of the first code line
+  body-end)     ; start of the \end line
+
+(defun latex-babel--begin-regexp ()
+  "Return a regexp that matches the \\begin line of any source block."
+  (concat "^[ \t]*\\\\begin{"
+          (regexp-opt (mapcar #'car latex-babel-src-environments) t)
+          "}"))
+
+(defun latex-babel-normalize-language (name)
+  "Turn a minted or listings language NAME into an org-babel name."
+  (when (and name (not (string-empty-p (string-trim name))))
+    (let* ((clean (string-trim name))
+           (alias (assoc-string clean latex-babel-language-aliases t)))
+      (if alias (cdr alias) (downcase clean)))))
+
+(defun latex-babel--language-from-begin (method after)
+  "Read the language from a \\begin line, using METHOD.
+AFTER is the position just after the \\begin{ENV} text."
+  (save-excursion
+    (goto-char after)
+    (pcase method
+      ('argument
+       (when (looking-at "[ \t]*\\(?:\\[[^]\n]*\\]\\)?[ \t]*{\\([^}\n]+\\)}")
+         (match-string-no-properties 1)))
+      ('language-option
+       (when (looking-at "[ \t]*\\[\\([^]\n]*\\(?:\\][^]\n]*\\)*\\)\\]")
+         (let ((opts (match-string-no-properties 1)))
+           (when (string-match
+                  "\\(?:^\\|,\\)[ \t]*language[ \t]*=[ \t]*{?\\(?:\\[[^]]*\\]\\)?\\([^],}]+\\)"
+                  opts)
+             (match-string 1 opts))))))))
+
+(defun latex-babel--header-lang (header-string)
+  "Return the value of a :lang argument in HEADER-STRING, or nil."
+  (let ((case-fold-search nil))
+    (when (string-match "\\(?:^\\|[ \t]\\):lang[ \t]+\\([^ \t]+\\)" header-string)
+      (match-string 1 header-string))))
+
+(defun latex-babel--parse-block-at-begin ()
+  "Parse the source block whose \\begin line the match data describes.
+Point must be at the start of that line.  Return a
+`latex-babel-block', or nil when the block has no \\end line."
+  (let* ((env (match-string-no-properties 1))
+         (after (match-end 0))
+         (begin (line-beginning-position))
+         (method (cdr (assoc env latex-babel-src-environments)))
+         (begin-lang (latex-babel--language-from-begin method after))
+         (body-begin (save-excursion (forward-line 1) (point)))
+         (end-re (concat "^[ \t]*\\\\end{" (regexp-quote env) "}")))
+    (save-excursion
+      (goto-char body-begin)
+      (when (re-search-forward end-re nil t)
+        (let ((body-end (line-beginning-position))
+              (end (line-end-position))
+              (header-begin begin)
+              name headers)
+          ;; Walk upward over the %#+ header comment lines.
+          (goto-char begin)
+          (while (and (zerop (forward-line -1))
+                      (let ((case-fold-search t))
+                        (looking-at latex-babel--header-line-regexp)))
+            (setq header-begin (point))
+            (if (string= (downcase (match-string 1)) "name")
+                (setq name (match-string-no-properties 2))
+              (push (match-string-no-properties 2) headers)))
+          (let* ((header-string (string-join headers " "))
+                 (lang (latex-babel-normalize-language
+                        (or (latex-babel--header-lang header-string)
+                            begin-lang)))
+                 (raw (if (< body-begin body-end)
+                          (buffer-substring-no-properties body-begin body-end)
+                        "")))
+            (latex-babel-block--create
+             :lang lang
+             :body (org-remove-indentation (string-remove-suffix "\n" raw))
+             :header-string header-string
+             :name (and name (not (string-empty-p name)) name)
+             :env env
+             :header-begin header-begin
+             :begin begin
+             :end end
+             :body-begin body-begin
+             :body-end body-end)))))))
+
+(defun latex-babel-block-at-point ()
+  "Return the source block at point as a `latex-babel-block', or nil.
+Point counts as inside a block when it is on a %#+ header line
+above the block, on the \\begin or \\end line, or in the body."
+  (save-excursion
+    (save-match-data
+      (let ((pos (point))
+            (case-fold-search t))
+        ;; From a header line, step down to the \begin line.
+        (beginning-of-line)
+        (while (and (looking-at latex-babel--header-line-regexp)
+                    (zerop (forward-line 1))))
+        (end-of-line)
+        (let ((case-fold-search nil))
+          (when (re-search-backward (latex-babel--begin-regexp) nil t)
+            (goto-char (match-beginning 0))
+            (let ((block (latex-babel--parse-block-at-begin)))
+              (when (and block
+                         (<= (latex-babel-block-header-begin block) pos)
+                         (<= pos (latex-babel-block-end block)))
+                block))))))))
+
+(defconst latex-babel--single-line-result-regexp
+  "^[ \t]*\\\\\\(?:includegraphics\\|input\\|VerbatimInput\\)\\b"
+  "Regexp for a one-line result such as \\includegraphics{fig.pdf}.")
+
+(defun latex-babel-result-region (block)
+  "Return (BEG . END) of the results that belong to BLOCK, or nil.
+The results start at a %#+RESULTS: line that follows the block,
+with only blank lines between them.  What follows that line decides
+where the results end:
+
+- a \\begin{ENV} line: the results end at the matching \\end{ENV};
+- a %#+begin_raw_results line: the results end at %#+end_raw_results;
+- a single \\includegraphics, \\input or \\VerbatimInput line: the
+  results end at the end of that line;
+- anything else: the results are only the %#+RESULTS: line.
+
+Signal an error when a closing line is missing, so that a
+hand-edited document is never damaged."
+  (save-excursion
+    (save-match-data
+      (goto-char (latex-babel-block-end block))
+      (when (zerop (forward-line 1))
+        (skip-chars-forward " \t\n")
+        (beginning-of-line)
+        (let ((case-fold-search t))
+          (when (looking-at latex-babel--results-line-regexp)
+            (let ((beg (point))
+                  (line-end (line-end-position)))
+              (forward-line 1)
+              (let ((case-fold-search nil))
+                (cond
+                 ((= line-end (point-max)) (cons beg line-end))
+                 ((looking-at "^[ \t]*\\\\begin{\\([^}\n]+\\)}")
+                  (let ((env (match-string-no-properties 1)))
+                    (unless (latex-babel--forward-env-end env)
+                      (user-error "Results at line %d have no \\end{%s}"
+                                  (line-number-at-pos beg) env))
+                    (cons beg (line-end-position))))
+                 ((looking-at "^[ \t]*%#\\+begin_raw_results")
+                  (unless (re-search-forward "^[ \t]*%#\\+end_raw_results" nil t)
+                    (user-error "Results at line %d have no %%#+end_raw_results"
+                                (line-number-at-pos beg)))
+                  (cons beg (line-end-position)))
+                 ((looking-at latex-babel--single-line-result-regexp)
+                  (cons beg (line-end-position)))
+                 (t (cons beg line-end)))))))))))
+
+(defun latex-babel--forward-env-end (env)
+  "Move past the \\end{ENV} that closes the \\begin{ENV} at point.
+Nested environments with the same name are counted.  Return point,
+or nil when no closing line exists."
+  (let ((re (concat "\\\\\\(begin\\|end\\){" (regexp-quote env) "}"))
+        (depth 0)
+        found)
+    (while (and (not found) (re-search-forward re nil t))
+      (if (string= (match-string 1) "begin")
+          (setq depth (1+ depth))
+        (setq depth (1- depth))
+        (when (zerop depth) (setq found (point)))))
+    found))
+
+(defconst latex-babel--property-regexp
+  "^[ \t]*%#\\+PROPERTY:[ \t]*header-args\\(?::\\([^ \t+]+\\)\\)?\\+?[ \t]+\\(.*?\\)[ \t]*$"
+  "Regexp for a file-wide %#+PROPERTY: header-args line.
+Group 1 is an optional language and group 2 the header arguments.")
+
+(defun latex-babel-buffer-header-args (&optional lang)
+  "Return the file-wide header argument text of the buffer.
+Without LANG, read the %#+PROPERTY: header-args lines.  With LANG,
+read the %#+PROPERTY: header-args:LANG lines.  Several lines are
+joined in buffer order, so a later line wins over an earlier one.
+In a chapter file of a larger document, the main file's lines come
+first, so the chapter inherits them and can override them."
+  (let ((case-fold-search t)
+        parts)
+    (save-excursion
+      (save-match-data
+        (goto-char (point-min))
+        (while (re-search-forward latex-babel--property-regexp nil t)
+          (let ((line-lang (match-string-no-properties 1)))
+            (when (if lang
+                      (and line-lang
+                           (string= (latex-babel-normalize-language line-lang) lang))
+                    (null line-lang))
+              (push (match-string-no-properties 2) parts))))))
+    (let ((inherited (latex-babel-master-header-args lang)))
+      (string-join (delq nil (cons (and inherited (not (string-empty-p inherited)) inherited)
+                                   (nreverse parts)))
+                   " "))))
+
+(defun latex-babel-find-file-plain (file)
+  "Return a buffer visiting FILE, opened without choosing a major mode.
+When FILE is already visited, return that buffer unchanged.
+Otherwise open it in `fundamental-mode'.  latex-babel only reads the
+text, and a broken or partly installed TeX mode (for example an
+AUCTeX checkout without generated autoloads) would otherwise stop
+batch commands from opening the file at all."
+  (or (get-file-buffer file)
+      (let ((auto-mode-alist nil)
+            (magic-mode-alist nil)
+            (magic-fallback-mode-alist nil)
+            (interpreter-mode-alist nil)
+            (major-mode-remap-alist nil)
+            (enable-local-variables nil))
+        (find-file-noselect file))))
+
+(defun latex-babel-map-src-blocks (fn)
+  "Call FN with each source block in the buffer, from top to bottom.
+Return the list of values that FN returned."
+  (let ((re (latex-babel--begin-regexp))
+        (case-fold-search nil)
+        values)
+    (save-excursion
+      (goto-char (point-min))
+      (while (re-search-forward re nil t)
+        (goto-char (match-beginning 0))
+        (let ((block (save-excursion (latex-babel--parse-block-at-begin))))
+          (if block
+              (progn
+                (push (save-excursion (funcall fn block)) values)
+                (goto-char (latex-babel-block-end block)))
+            (forward-line 1)))))
+    (nreverse values)))
+
+(provide 'latex-babel-parse)
+;;; latex-babel-parse.el ends here

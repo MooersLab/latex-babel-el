@@ -1,0 +1,463 @@
+#+TITLE: latex-babel-el. A Design and Implementation Plan for Literate Programming in LaTeX Buffers
+#+AUTHOR: Blaine Mooers
+#+DATE: 2026-12-14
+#+OPTIONS: toc:t num:t \n:nil
+#+STARTUP: overview
+#+LaTeX_CLASS: article
+#+LaTeX_CLASS_OPTIONS: [11pt,letterpaper]
+#+LaTeX_HEADER: \usepackage[margin=0.5in]{geometry}
+#+LaTeX_HEADER: \usepackage{booktabs}
+#+LaTeX_HEADER: \usepackage{minted}
+#+LaTeX_HEADER: \usepackage{makeidx}
+#+LaTeX_HEADER: \makeindex
+
+* Purpose and scope
+#+INDEX: latex-babel-el!purpose
+#+INDEX: literate programming!LaTeX
+
+The goal of latex-babel-el is to let a person write a LaTeX document in Emacs,
+put executable source blocks in it, press =C-c C-c= on a block, and see the
+results appear below the block. This is the same workflow that org-babel gives
+in Org mode. The package should also tangle code to files, expand noweb
+references, keep sessions alive between blocks, cache expensive results, and
+hook into the AUCTeX and latexmk compile step.
+
+The most important design decision is that latex-babel-el does not write its
+own language support. Org already ships more than forty language backends
+(=ob-python=, =ob-R=, =ob-shell=, =ob-julia= and many more). latex-babel-el
+will find blocks in a LaTeX buffer, translate them into the data structure that
+those backends already understand, call the backend, and then write the
+answer back into the LaTeX buffer in LaTeX syntax.
+
+*Analogy.* Think of the org-babel language backends as a set of appliances
+(a kettle for Python, a toaster for R). Org mode is one house that has the
+right wall sockets. latex-babel-el is a plug adapter that lets the same
+appliances run inside a different house, the LaTeX buffer. We build the
+adapter. We do not build new appliances.
+
+Out of scope for version 1.0 are asynchronous execution, a full Jupyter kernel
+client, and support for plain TeX or ConTeXt.
+
+* Prior art
+#+INDEX: prior art
+#+INDEX: knitr
+#+INDEX: Sweave
+#+INDEX: PythonTeX
+#+INDEX: polymode
+
+Several tools already mix code and LaTeX. Each one teaches a lesson that the
+design below uses.
+
+#+CAPTION: Prior art for executable code in LaTeX and in Emacs, and the lesson each one offers latex-babel-el.
+#+ATTR_LATEX: :booktabs t :align p{1.3in}p{2.6in}p{3.4in}
+| Tool                          | How it works                                                                                                   | Lesson for latex-babel-el                                                                                                   |
+|-------------------------------+----------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------|
+| org-babel (=ob-core.el=)      | Org parses blocks into an /info/ list, merges header arguments, and dispatches to =org-babel-execute:LANG=.   | Reuse the dispatch layer and the backends. Replace only the parsing and the result insertion.                               |
+| =ob-latex.el=                 | Runs LaTeX fragments from Org and turns them into images or PDF files.                                         | Shows the reverse direction. Useful for =:results file= handling of figures.                                                |
+| Sweave and knitr (=.Rnw=)     | A preprocessor reads chunks between =<<>>== and =@=, runs R, and writes a plain =.tex= file.                   | The "weave" step that writes a derived =.tex= file is a clean way to honour =:exports=. Chunk options map to header args.   |
+| PythonTeX                     | LaTeX writes code to a side file, an external Python script runs it, and a second LaTeX pass reads the output. | Works with latexmk through a custom rule. The compile chain can stay inside latexmk.                                        |
+| PyLuaTeX                      | Python runs during the LuaLaTeX compile itself.                                                                | Running during compilation is slow and hard to debug. Running inside Emacs before the compile is the better fit for Emacs.  |
+| polymode (=poly-noweb=)       | Gives each chunk its own major mode inside one buffer.                                                         | Optional integration for font-lock and indentation. Do not make it a hard dependency.                                       |
+| emacs-markdown-babel, litrepl | Bring org-babel style evaluation to Markdown and other plain-text formats.                                    | Proof that calling org-babel backends from a non-Org buffer is practical.                                                   |
+| noweb, nuweb, CWEB            | Classic literate programming with named chunks and =<<chunk>>= references.                                     | Noweb references and tangling follow the same model that org-babel already copied.                                         |
+
+* How org-babel works inside, in brief
+#+INDEX: ob-core!internals
+#+INDEX: org-babel-execute:LANG
+
+When a person presses =C-c C-c= on an Org source block, =ob-core.el= does
+roughly the following.
+
+1. =org-babel-get-src-block-info= reads the block and returns an /info/ list.
+   The list holds the language, the body, the header arguments, the switches,
+   the block name, the start position, and the coderef format.
+2. =org-babel-merge-params= combines default header arguments, language
+   defaults, file-wide properties, and the block's own header arguments.
+3. =org-babel-process-params= resolves =:var= references and splits
+   =:results= into its parts (collection, type, format, handling).
+4. =org-babel-confirm-evaluate= asks the user before running code, unless
+   the user turned that off.
+5. =org-babel-execute:LANG= (for example =org-babel-execute:python=) runs the
+   body with the parameters and returns a Lisp value.
+6. =org-babel-insert-result= formats the value and writes it below the block
+   under a =#+RESULTS:= line.
+
+Steps 2, 3 (partly), 4 and 5 work in any buffer because they only look at the
+info list and the parameter alist. Steps 1, 3 (the reference lookup) and 6
+are tied to Org syntax. latex-babel-el replaces exactly those Org-specific
+steps and calls the rest unchanged.
+
+*Analogy.* The info list is a shipping label. Org writes the label by reading
+an Org block. latex-babel-el writes the same label by reading a LaTeX block.
+The courier (the language backend) only reads the label, so it never notices
+that the parcel came from a different warehouse.
+
+* Syntax proposal
+#+INDEX: syntax!source blocks
+#+INDEX: header arguments
+#+INDEX: minted
+
+The syntax must meet three requirements. First, the =.tex= file must still
+compile with plain =pdflatex= or =lualatex= when the user does not have Emacs.
+Second, existing documents that already use =minted= or =listings= must work
+with very little editing. Third, the syntax should feel familiar to an Org user.
+
+** Recommended form. Magic comments above a code environment
+#+INDEX: syntax!magic comments
+
+Header lines are LaTeX comments that start with =%#+=. LaTeX ignores them, so
+the document compiles unchanged. latex-babel-el reads them the way Org reads
+affiliated keywords.
+
+#+begin_src latex
+%#+name: fit-data
+%#+header: :results output :exports both :session py1
+\begin{minted}{python}
+import numpy as np
+x = np.linspace(0, 1, 5)
+print(x.mean())
+\end{minted}
+%#+RESULTS: fit-data
+\begin{lbresults}
+0.5
+\end{lbresults}
+#+end_src
+
+The language comes from the environment argument (=minted{python}=) or from
+an explicit =%#+header: :lang python= line when the environment does not
+name a language (for example =verbatim= or =lstlisting= without a
+=language= key).
+
+** Supported environments
+#+INDEX: syntax!environments
+
+The set of recognised environments is a user option,
+=latex-babel-src-environments=. The default list is =minted=, =lstlisting=,
+=Verbatim= (fancyvrb), and a new =lbsrc= environment from the companion style
+file. Each entry tells the parser how to find the language name.
+
+** Companion style file =latex-babel.sty=
+#+INDEX: latex-babel.sty
+
+A small style file defines two environments so that new documents look neat.
+
+- =lbsrc= takes the language as an argument and typesets the code with minted
+  when minted is loaded and with fancyvrb otherwise.
+- =lbresults= typesets verbatim output in a lightly framed box.
+
+The style file is optional. A user who prefers raw minted never needs it.
+
+** Inline code (later phase)
+#+INDEX: syntax!inline code
+
+Inline evaluation follows Org's =src_python{2+2}=. In LaTeX it becomes
+=\lbinline{python}{2+2}= followed by a result macro
+=\lbresult{4}=, which latex-babel-el rewrites on each evaluation.
+
+** Header arguments
+#+INDEX: header arguments!table
+
+#+CAPTION: Header arguments in version 1.0 and where each one is handled.
+#+ATTR_LATEX: :booktabs t :align llp{4.4in}
+| Argument   | Handled by       | Meaning in a LaTeX buffer                                                                                       |
+|------------+------------------+-----------------------------------------------------------------------------------------------------------------|
+| =:results= | ob-core and us   | Collection (=output=, =value=), type (=table=, =verbatim=, =file=), format (=raw=, =latex=), handling (=replace=). |
+| =:exports= | weave step       | =code=, =results=, =both=, =none=. Applied when the derived =.tex= is written for compilation.                   |
+| =:session= | backend          | Keeps one interpreter alive across blocks. The backend already does this in any buffer.                          |
+| =:var=     | us, then ob-core | We resolve the named block or table in the LaTeX buffer and pass the value as a ready cons cell.                 |
+| =:tangle=  | tangle module    | =yes=, =no=, or a file name. Writes code blocks to source files.                                                 |
+| =:noweb=   | noweb module     | =yes=, =no=, =tangle=, =eval=. Expands =<<name>>= references before execution or tangling.                       |
+| =:cache=   | cache module     | =yes= stores a hash in the results line and skips execution when nothing changed.                                |
+| =:file=    | results module   | Writes the result to a file and inserts =\includegraphics= or =\input=.                                          |
+| =:dir=     | ob-core          | Working directory for execution.                                                                                |
+| =:eval=    | us               | =never=, =query=, =no-export=. Safety control.                                                                  |
+
+File-wide defaults use a comment near the top of the file, for example
+=%#+PROPERTY: header-args:python :session main :results output=, which
+mirrors Org's property syntax.
+
+* Architecture
+#+INDEX: architecture
+#+INDEX: modules
+
+** Data flow
+
+1. The *parser* finds the block at point and builds an Org-compatible info list.
+2. The *executor* merges parameters, resolves =:var= and noweb, checks the
+   cache, asks for confirmation, and calls =org-babel-execute:LANG=.
+3. The *results writer* turns the Lisp value into LaTeX and replaces the old
+   result region.
+4. The *tangler* and the *weaver* read all blocks in the file at once to write
+   source files or a compile-ready =.tex= file.
+
+*Analogy.* The package works like a small kitchen. The parser is the waiter
+who writes down the order. The executor is the chef who passes each order to
+the right station (the language backend). The results writer is the person who
+plates the food in LaTeX style. The tangler and the weaver are the two cleanup
+crews who package leftovers (tangled code) and set the dining room for guests
+(the compiled PDF).
+
+** Module breakdown
+#+INDEX: modules!breakdown
+
+#+CAPTION: Files in the package and what each one does. The beginner-friendly order of reading is top to bottom.
+#+ATTR_LATEX: :booktabs t :align lp{4.0in}l
+| File                       | Responsibility                                                                                           | Phase |
+|----------------------------+----------------------------------------------------------------------------------------------------------+-------|
+| =latex-babel.el=           | Entry point, =latex-babel-mode= minor mode, keymap, =defcustom= options, autoloads.                    |     1 |
+| =latex-babel-parse.el=     | Find blocks, read =%#+= header comments, build the info list, find the result region.                  |     1 |
+| =latex-babel-exec.el=      | Merge parameters, call =org-babel-execute:LANG=, handle =:eval= and confirmation.                       |     1 |
+| =latex-babel-results.el=   | Format values as =lbresults= verbatim, =tabular= with booktabs, raw LaTeX, or =\includegraphics=.     |     2 |
+| =latex-babel-ref.el=       | Resolve =:var= references to named blocks, named results, and named =tabular= environments.            |     2 |
+| =latex-babel-cache.el=     | Compute a hash of body and parameters, store it in =%#+RESULTS[hash]:=, skip unchanged blocks.         |     3 |
+| =latex-babel-noweb.el=     | Expand =<<name>>= references using the same delimiters as =org-babel-noweb-wrap=.                       |     4 |
+| =latex-babel-tangle.el=    | Collect blocks by =:tangle= target and write source files, with optional link comments.                 |     4 |
+| =latex-babel-weave.el=     | Write =NAME-woven.tex= that honours =:exports=, then hand off to AUCTeX or latexmk.                     |     5 |
+| =latex-babel-edit.el=      | =C-c '= edits a block in its language mode in a separate buffer, like =org-edit-special=.               |     6 |
+| =latex-babel-polymode.el=  | Optional polymode definitions for in-buffer highlighting of code.                                        |     6 |
+| =latex-babel.sty=          | Optional LaTeX environments =lbsrc= and =lbresults= and the =\lbinline= macro.                         |     1 |
+
+** Reusing ob-core instead of reimplementing it
+#+INDEX: ob-core!reuse
+#+INDEX: org-babel-process-params
+
+#+CAPTION: Which ob-core pieces are reused directly, which are wrapped, and which are replaced.
+#+ATTR_LATEX: :booktabs t :align lp{4.6in}
+| Strategy    | Functions and variables                                                                                                                                                            |
+|-------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Reuse as is | =org-babel-execute:LANG=, =org-babel-default-header-args=, =org-babel-default-header-args:LANG=, =org-babel-merge-params=, =org-babel-parse-header-arguments=, session functions. |
+| Wrap        | =org-babel-process-params= (pass =:var= values already resolved as cons cells so that Org never searches the buffer), =org-babel-confirm-evaluate=, =org-babel-sha1-hash=.     |
+| Borrow      | =orgtbl-to-latex= for turning list results into a =tabular=, =org-babel-noweb-wrap= for delimiters, =org-babel-tangle-lang-exts= for file extensions.                         |
+| Replace     | =org-babel-get-src-block-info=, =org-babel-ref-resolve=, =org-babel-insert-result=, =org-babel-where-is-src-block-result=, =org-babel-tangle=, the Org exporter.                  |
+
+The heart of the executor is short. In Emacs Lisp it looks roughly like this.
+
+#+begin_src emacs-lisp
+(defun latex-babel-execute-block-at-point ()
+  "Run the source block at point and insert its results."
+  (interactive)
+  (let* ((info   (latex-babel-get-block-info))          ; our parser
+         (lang   (nth 0 info))
+         (params (latex-babel-process-params info))      ; wraps ob-core
+         (body   (latex-babel-expand-body info params))  ; noweb, prologue
+         (fn     (intern (concat "org-babel-execute:" lang))))
+    (unless (fboundp fn)
+      (user-error "No org-babel backend for %s.  Load ob-%s first" lang lang))
+    (when (latex-babel-confirm-evaluate info)
+      (latex-babel-insert-result (funcall fn body params) params info))))
+#+end_src
+
+A phase 0 spike must confirm two details against the =ob-core.el= in the Org
+version that the user runs. The first detail is that =org-babel-process-params=
+leaves =:var= entries alone when they are already cons cells. The second detail
+is that the chosen backends do not call Org-only functions such as
+=org-element-at-point= inside their execute function. =ob-python=, =ob-R= and
+=ob-shell= are the first three to test.
+
+* Key behaviours in detail
+** Result insertion
+#+INDEX: results!insertion
+
+The result region starts at the =%#+RESULTS:= comment and ends at the end of
+the following =lbresults=, =tabular=, =figure= or raw region. A raw region is
+fenced by =%#+begin_raw_results= and =%#+end_raw_results= comments so that the
+package can find and replace it later. =:results append= and =:results prepend=
+follow Org's meaning.
+
+** Tables
+#+INDEX: results!tables
+#+INDEX: booktabs
+
+A list of lists becomes a =tabular= with =\toprule=, =\midrule= and
+=\bottomrule=. The header row is taken from =:colnames=, as in Org. A named
+=tabular= in the document can also be passed into a block with =:var=, which
+gives the same "table in, table out" style that Org users like.
+
+** Figures and files
+#+INDEX: results!files
+
+With =:results file graphics :file fig1.pdf=, the backend writes the file and
+latex-babel-el inserts =\includegraphics{fig1.pdf}=. An optional
+=:caption= and =:label= wrap it in a =figure= environment.
+
+** Sessions
+#+INDEX: sessions
+
+Sessions need no new code, because each backend starts a comint process with a
+buffer name such as =*py1*=. The package only passes =:session= through.
+
+** Caching
+#+INDEX: caching
+
+=:cache yes= stores a SHA-1 hash of the expanded body and the relevant
+parameters in the results line, for example =%#+RESULTS[3f2a...]: fit-data=.
+Before running, the package compares the new hash with the stored one.
+
+*Analogy.* The hash is a fingerprint of the recipe. If the fingerprint has not
+changed, the cake on the table is still the right cake, so nobody bakes it
+again.
+
+** Noweb references
+#+INDEX: noweb
+
+A block can contain =<<load-data>>=. With =:noweb yes=, the package replaces
+that line with the body of the block named =load-data= before running or
+tangling. Expansion is recursive and guards against cycles.
+
+** Tangling
+#+INDEX: tangling
+
+=M-x latex-babel-tangle= groups blocks by their =:tangle= target and writes
+each file. Optional link comments let a later =latex-babel-detangle= copy edits
+from the source file back into the LaTeX document.
+
+** Export, weave, and compile integration
+#+INDEX: AUCTeX
+#+INDEX: latexmk
+#+INDEX: weave
+
+The weave step writes =NAME-woven.tex= next to =NAME.tex=. For each block it
+keeps the code, the results, both, or neither, according to =:exports=. It also
+strips the =%#+= comments. The original file is never changed by the weave step.
+
+Three ways to compile are planned.
+
+1. An AUCTeX command named =LaTeX-Babel= is added to =TeX-command-list=. It
+   runs the weave step and then the usual LaTeX command on the woven file.
+2. A =latexmkrc= snippet, shipped in the repository, calls
+   =emacs --batch -l latex-babel -f latex-babel-weave-batch= as a custom
+   dependency rule, which follows the PythonTeX example.
+3. A =latex-babel-execute-buffer= command can run every block before the
+   weave step, with an option to skip blocks that have a cache hit.
+
+** Safety
+#+INDEX: safety
+
+Running code from a document is a security risk. The package honours
+=org-confirm-babel-evaluate= by default and adds its own
+=latex-babel-confirm-evaluate= option. Header argument =:eval never= blocks a
+single block. Files are never executed on open.
+
+* Testing with ERT
+#+INDEX: ERT
+#+INDEX: testing
+
+ERT is the test library built into Emacs. A test is a function defined with
+=ert-deftest= that uses =should= to state what must be true.
+
+*Analogy.* Each ERT test is a smoke detector in one room. When you change the
+wiring later, the detector beeps if you broke something in that room.
+
+#+CAPTION: Planned test files and what they cover.
+#+ATTR_LATEX: :booktabs t :align lp{4.8in}
+| Test file                      | Coverage                                                                                                  |
+|--------------------------------+-----------------------------------------------------------------------------------------------------------|
+| =test/parse-test.el=           | Header comments, language detection for each environment, block names, result region boundaries.          |
+| =test/exec-test.el=            | Calls to =emacs-lisp= and =shell= backends, which need no extra software on a CI machine.                |
+| =test/results-test.el=         | Verbatim, table, raw, file, append and replace. Golden files compare the buffer before and after.         |
+| =test/ref-noweb-test.el=       | =:var= from named blocks and tables, noweb expansion, cycle detection.                                    |
+| =test/cache-test.el=           | Hash stability and skip logic.                                                                            |
+| =test/tangle-weave-test.el=    | Tangled file contents and woven =.tex= for each =:exports= value.                                        |
+| =test/python-test.el=          | Tagged =:python= so that CI can skip it when Python is not installed.                                    |
+
+Tests run in batch mode with =emacs -Q --batch -L . -L test -l ert -l test/all-tests.el -f ert-run-tests-batch-and-exit=.
+A =Makefile= wraps that command. Continuous integration uses GitHub Actions with
+the =purcell/setup-emacs= action across Emacs 29.4, 30.x and the snapshot.
+=makem.sh= or Eldev can add byte compilation, =checkdoc= and =package-lint= in
+the same run.
+
+* Packaging for MELPA
+#+INDEX: MELPA
+#+INDEX: packaging
+
+- Use a GPL-3.0-or-later licence, because the package links closely with Org.
+- Put the standard header in =latex-babel.el= with =Package-Requires: ((emacs "29.1") (org "9.6"))=, a =URL=, a =Version=, and =Keywords: tex, tools, languages=.
+- Use the prefix =latex-babel-= for every symbol. The repository name is
+  =latex-babel-el=, but the feature name is =latex-babel= because MELPA
+  prefers names without a trailing =-el=.
+- Pass =package-lint=, =checkdoc= and byte compilation with no warnings.
+- Add =;;;###autoload= cookies only to the minor mode and the user commands.
+- Ship =latex-babel.sty= in the package and add a =:files= entry in the
+  MELPA recipe so it is installed.
+- Write a =README.org= with a short tutorial, a GIF of =C-c C-c= in action,
+  and a comparison with knitr and PythonTeX.
+- Open a pull request to =melpa/melpa= with the recipe file
+  =recipes/latex-babel=.
+
+* Milestones
+#+INDEX: milestones
+
+#+CAPTION: Phases, deliverables, and rough effort for a part-time developer who is learning Emacs Lisp.
+#+ATTR_LATEX: :booktabs t :align llp{3.8in}l
+| Phase | Name                | Deliverable                                                                                     | Effort   |
+|-------+---------------------+-------------------------------------------------------------------------------------------------+----------|
+|     0 | Spike               | One function that runs a hard-coded Python string through =org-babel-execute:python= from a =.tex= buffer. | 1 week   |
+|     1 | Minimal working mode | Parser, executor, verbatim results, =C-c C-c=, minor mode, first ERT tests.                     | 2 weeks  |
+|     2 | Results and variables | Tables, raw LaTeX, files and figures, =:var= resolution, file-wide header defaults.            | 2 weeks  |
+|     3 | Sessions and cache   | Confirm sessions for Python, R and shell. Add =:cache=.                                         | 1 week   |
+|     4 | Noweb and tangling   | Noweb expansion, =latex-babel-tangle=, optional detangle.                                       | 2 weeks  |
+|     5 | Weave and compile    | Woven =.tex=, AUCTeX command, latexmk rule, =latex-babel-execute-buffer=.                       | 2 weeks  |
+|     6 | Editing comfort      | =C-c '= edit buffer, navigation between blocks, polymode support, inline code.                  | 2 weeks  |
+|     7 | Release              | Documentation, CI matrix, =package-lint= clean, MELPA submission, announcement.                 | 1 week   |
+
+* Risks and mitigations
+#+INDEX: risks
+
+#+CAPTION: Main risks and how the plan reduces each one.
+#+ATTR_LATEX: :booktabs t :align p{2.4in}p{4.8in}
+| Risk                                                         | Mitigation                                                                                                       |
+|--------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------|
+| A backend calls Org-only functions during execution.         | Test each backend in phase 0. Bind a temporary Org buffer with =with-temp-buffer= and =org-mode= when needed.    |
+| ob-core internals change between Org versions.               | Use only documented or long-stable functions. Pin the minimum Org version and run CI on Org from ELPA and from Git. |
+| Results region detection breaks on hand-edited documents.    | Use explicit comment fences, never guess, and refuse to overwrite when the region looks malformed.               |
+| =minted= needs =-shell-escape=, which some users disable.      | Default the style file to fancyvrb and treat minted as an option.                                                |
+| Beginner Emacs Lisp skills slow progress.                    | Keep each module small, write the tests first, and read =ob-core.el= one function at a time with =M-x find-function=. |
+
+* Learning path for the Emacs Lisp parts
+#+INDEX: Emacs Lisp!learning
+
+1. Read the "Introduction to Programming in Emacs Lisp" chapters on buffers,
+   regular expressions and =save-excursion=.
+2. Use =M-x find-function RET org-babel-execute-src-block= and step through it
+   with =edebug= (=C-u C-M-x= on the function) while running a small Org block.
+3. Write the parser with =re-search-backward= and =re-search-forward= first.
+   Each function should return a plain list so that tests can inspect it.
+4. Add one header argument at a time, each with a test.
+
+* To-do list
+#+INDEX: to-do list
+
+#+begin_export latex
+\begin{minted}{org}
+- [ ] Create the Git repository latex-babel-el with README.org, LICENSE and Makefile
+- [ ] Phase 0 spike: call org-babel-execute:python from a .tex buffer
+- [ ] Confirm that org-babel-process-params accepts pre-resolved :var cons cells
+- [ ] Check ob-python, ob-R and ob-shell for Org-only calls during execution
+- [ ] Write latex-babel-parse.el and its ERT tests
+- [ ] Write latex-babel-exec.el and the C-c C-c command
+- [ ] Write latex-babel-results.el for verbatim, table, raw and file results
+- [ ] Write latex-babel.sty with lbsrc, lbresults and \lbinline
+- [ ] Add :var resolution, file-wide header defaults and :cache
+- [ ] Add noweb expansion and tangling
+- [ ] Add the weave step, the AUCTeX command and the latexmk rule
+- [ ] Add the C-c ' edit buffer and optional polymode support
+- [ ] Set up GitHub Actions CI with Emacs 29, 30 and snapshot
+- [ ] Pass package-lint, checkdoc and byte compilation cleanly
+- [ ] Submit the recipe to MELPA
+\end{minted}
+#+end_export
+
+* Sources
+#+INDEX: sources
+
+- Org manual, "Evaluating Code Blocks". https://www.gnu.org/software/emacs/manual/html_node/org/Evaluating-Code-Blocks.html
+- =ob-core.el= source. https://list.orgmode.org/262218923/s/lisp-ob-core.el
+- =ob-latex.el= source. https://sources.debian.org/src/org-mode-doc/9.7.34-1/lisp/ob-latex.el
+- PythonTeX on GitHub. https://github.com/gpoore/pythontex
+- PythonTeX latexmk rule. https://tug.ctan.org/support/latexmk/example_rcfiles/pythontex-latexmkrc
+- PyLuaTeX on CTAN. https://ctan.org/pkg/pyluatex
+- AUCTeX PythonTeX style file. https://sources.debian.org/src/auctex/13.2-1.1/style/pythontex.el
+- emacs-markdown-babel. https://github.com/whacked/emacs-markdown-babel
+- litrepl. https://libraries.io/pypi/litrepl
+
+#+LaTeX: \printindex

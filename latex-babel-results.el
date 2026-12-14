@@ -1,0 +1,252 @@
+;;; latex-babel-results.el --- Write block results as LaTeX -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Blaine Mooers
+
+;; Author: Blaine Mooers <blaine-mooers@ou.edu>
+;; URL: https://github.com/MooersLab/latex-babel-el
+
+;; This file is not part of GNU Emacs.
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;;; Commentary:
+
+;; This file "plates the food".  A language backend returns a Lisp
+;; value: a string, a number, a list, or a list of lists.  The functions
+;; here turn that value into LaTeX and put it below the source block.
+;;
+;;   string or number        -> lbresults (verbatim) environment
+;;   list of lists           -> booktabs tabular, optionally in a table float
+;;   :results list           -> itemize
+;;   :results raw or latex   -> the text itself, between comment fences
+;;   :results file           -> \includegraphics, \input or \VerbatimInput
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'subr-x)
+(require 'latex-babel-parse)
+
+(defcustom latex-babel-results-environment "lbresults"
+  "LaTeX environment that wraps verbatim results.
+The default \"lbresults\" comes from latex-babel.sty.  Use
+\"verbatim\" when the document does not load that style file."
+  :type 'string
+  :group 'latex-babel)
+
+(defcustom latex-babel-graphics-extensions
+  '("pdf" "png" "jpg" "jpeg" "eps" "svg")
+  "File extensions that are inserted with \\includegraphics.
+Files ending in .tex are inserted with \\input.  Any other file is
+inserted with \\VerbatimInput from the fancyvrb package."
+  :type '(repeat string)
+  :group 'latex-babel)
+
+(defcustom latex-babel-escape-table-cells t
+  "Whether to escape LaTeX special characters in table cells.
+When non-nil, characters such as & % $ # _ { } ~ ^ \\ in a cell are
+written so that LaTeX prints them literally.  Turn this off when the
+cells hold LaTeX markup on purpose."
+  :type 'boolean
+  :group 'latex-babel)
+
+;;; Small helpers
+
+(defun latex-babel--param (params key)
+  "Return the value of KEY in PARAMS as a trimmed string, or nil."
+  (let ((v (cdr (assq key params))))
+    (cond ((null v) nil)
+          ((stringp v) (let ((s (string-trim v))) (unless (string-empty-p s) s)))
+          (t (format "%s" v)))))
+
+(defun latex-babel-escape (text)
+  "Escape LaTeX special characters in TEXT."
+  (replace-regexp-in-string
+   "[\\\\&%$#_{}~^]"
+   (lambda (ch)
+     (pcase ch
+       ("\\" "\\textbackslash{}")
+       ("~" "\\textasciitilde{}")
+       ("^" "\\textasciicircum{}")
+       (_ (concat "\\" ch))))
+   text t t))
+
+(defun latex-babel--cell (value)
+  "Return table cell VALUE as LaTeX text."
+  (let ((s (if (stringp value) value (format "%s" value))))
+    (if latex-babel-escape-table-cells (latex-babel-escape s) s)))
+
+(defun latex-babel--wrap-float (env body params)
+  "Wrap BODY in a float ENV when PARAMS give :caption or :label.
+Return BODY unchanged otherwise."
+  (let ((caption (latex-babel--param params :caption))
+        (label (latex-babel--param params :label))
+        (placement (or (latex-babel--param params :placement) "htbp")))
+    (if (not (or caption label))
+        body
+      (concat "\\begin{" env "}[" placement "]\n"
+              "\\centering\n"
+              body "\n"
+              (if caption (concat "\\caption{" caption "}\n") "")
+              (if label (concat "\\label{" label "}\n") "")
+              "\\end{" env "}"))))
+
+;;; Formatters
+
+(defun latex-babel-value-to-string (value)
+  "Turn the Lisp VALUE from a backend into plain text."
+  (cond
+   ((null value) "")
+   ((stringp value) (string-trim-right value "[\n]+"))
+   ((listp value)
+    (mapconcat (lambda (row)
+                 (cond ((eq row 'hline) "----")
+                       ((listp row) (mapconcat (lambda (c) (format "%s" c)) row "  "))
+                       (t (format "%s" row))))
+               value "\n"))
+   (t (format "%s" value))))
+
+(defun latex-babel-format-verbatim (value)
+  "Return VALUE as an environment named by `latex-babel-results-environment'."
+  (let ((env latex-babel-results-environment)
+        (text (latex-babel-value-to-string value)))
+    (when (string-match-p (concat "^[ \t]*\\\\end{" (regexp-quote env) "}") text)
+      (user-error "Result contains \\end{%s}, which would break the document" env))
+    (concat "\\begin{" env "}\n"
+            (if (string-empty-p text) "" (concat text "\n"))
+            "\\end{" env "}")))
+
+(defun latex-babel--numeric-column-p (rows col)
+  "Return non-nil when every cell in column COL of ROWS is a number."
+  (cl-every (lambda (row)
+              (let ((cell (nth col row)))
+                (or (numberp cell)
+                    (and (stringp cell)
+                         (string-match-p "\\`[ \t]*[-+]?[0-9.]+\\(?:[eE][-+]?[0-9]+\\)?[ \t]*\\'" cell)))))
+            rows))
+
+(defun latex-babel-table-to-tabular (table &optional params)
+  "Return TABLE, a list of rows, as a booktabs tabular.
+A row may be the symbol `hline'.  When the second row is `hline',
+the first row is the header and gets a \\midrule below it.  When
+PARAMS hold :colnames as a list, that list becomes the header.
+Numeric columns are right aligned and the others left aligned.
+With :caption or :label in PARAMS the tabular goes in a table float."
+  (let* ((colnames (cdr (assq :colnames params)))
+         (table (if (and (consp colnames) (cl-every #'atom colnames)
+                         (not (eq (cadr table) 'hline)))
+                    (append (list colnames 'hline) table)
+                  table))
+         (has-header (eq (cadr table) 'hline))
+         (header (and has-header (car table)))
+         (rows (cl-remove-if-not #'listp (if has-header (cddr table) table)))
+         (ncols (apply #'max 1 (mapcar #'length (cons header rows))))
+         (align (or (latex-babel--param params :align)
+                    (mapconcat (lambda (i)
+                                 (if (and rows (latex-babel--numeric-column-p rows i)) "r" "l"))
+                               (number-sequence 0 (1- ncols)) "")))
+         (line (lambda (row)
+                 (concat (mapconcat #'latex-babel--cell
+                                    (append row (make-list (- ncols (length row)) ""))
+                                    " & ")
+                         " \\\\")))
+         (body-lines
+          (mapcar (lambda (row) (if (eq row 'hline) "\\midrule" (funcall line row)))
+                  (if has-header (cddr table) table)))
+         (tabular (concat "\\begin{tabular}{" align "}\n"
+                          "\\toprule\n"
+                          (if header (concat (funcall line header) "\n\\midrule\n") "")
+                          (mapconcat #'identity body-lines "\n")
+                          (if body-lines "\n" "")
+                          "\\bottomrule\n"
+                          "\\end{tabular}")))
+    (latex-babel--wrap-float "table" tabular params)))
+
+(defun latex-babel-format-list (value)
+  "Return VALUE, a list or a string, as an itemize environment."
+  (let ((items (cond ((listp value) (mapcar (lambda (x) (if (consp x) (car x) x)) value))
+                     (t (split-string (format "%s" value) "\n" t)))))
+    (concat "\\begin{itemize}\n"
+            (mapconcat (lambda (x) (concat "\\item " (format "%s" x))) items "\n")
+            "\n\\end{itemize}")))
+
+(defun latex-babel-format-raw (value)
+  "Return VALUE as raw LaTeX between comment fences."
+  (let ((text (latex-babel-value-to-string value)))
+    (when (string-match-p "^[ \t]*%#\\+end_raw_results" text)
+      (user-error "Result contains %%#+end_raw_results, which would break the document"))
+    (concat "%#+begin_raw_results\n"
+            (if (string-empty-p text) "" (concat text "\n"))
+            "%#+end_raw_results")))
+
+(defun latex-babel-format-file (file params)
+  "Return LaTeX code to display FILE, using PARAMS for options.
+Graphics get \\includegraphics, with :width as an option and with a
+figure float when :caption or :label is given."
+  (let* ((ext (downcase (or (file-name-extension file) "")))
+         (stem (if (member ext '("tex")) (file-name-sans-extension file) file)))
+    (cond
+     ((member ext latex-babel-graphics-extensions)
+      (let* ((width (latex-babel--param params :width))
+             (opts (or (latex-babel--param params :graphics-options)
+                       (and width (concat "width=" width)))))
+        (latex-babel--wrap-float
+         "figure"
+         (concat "\\includegraphics" (if opts (concat "[" opts "]") "") "{" file "}")
+         params)))
+     ((string= ext "tex") (concat "\\input{" stem "}"))
+     (t (concat "\\VerbatimInput{" file "}")))))
+
+(defun latex-babel--table-like-p (value)
+  "Return non-nil when VALUE should become a table."
+  (and (consp value)
+       (cl-some #'consp value)))
+
+(defun latex-babel-format-result (value params)
+  "Return the LaTeX text for VALUE, chosen by the :result-params in PARAMS."
+  (let ((rp (cdr (assq :result-params params))))
+    (cond
+     ((member "file" rp) (latex-babel-format-file (format "%s" value) params))
+     ((or (member "raw" rp) (member "latex" rp)) (latex-babel-format-raw value))
+     ((member "list" rp) (latex-babel-format-list value))
+     ((or (member "verbatim" rp) (member "scalar" rp) (member "output" rp))
+      (latex-babel-format-verbatim value))
+     ((or (member "table" rp) (member "vector" rp) (latex-babel--table-like-p value))
+      (latex-babel-table-to-tabular
+       (cond ((latex-babel--table-like-p value) value)
+             ((listp value) (list value))
+             (t (list (list value))))
+       params))
+     ((and (consp value) (member "value" rp))
+      ;; A flat list returned as a value becomes one table row, as in Org.
+      (latex-babel-table-to-tabular (list value) params))
+     (t (latex-babel-format-verbatim value)))))
+
+;;; Insertion
+
+(defun latex-babel-insert-result (result params block &optional hash)
+  "Insert RESULT below BLOCK as PARAMS say, and return RESULT.
+Replace any earlier results of the block.  When HASH is non-nil it
+is written into the %#+RESULTS line for caching."
+  (let ((rp (cdr (assq :result-params params))))
+    (cond
+     ((member "none" rp) result)
+     ((member "silent" rp)
+      (message "%s" (latex-babel-value-to-string result))
+      result)
+     (t
+      (let* ((name (latex-babel-block-name block))
+             (text (concat "%#+RESULTS" (if hash (format "[%s]" hash) "") ":"
+                           (if name (concat " " name) "") "\n"
+                           (latex-babel-format-result result params)))
+             (region (latex-babel-result-region block)))
+        (save-excursion
+          (if region
+              (progn (delete-region (car region) (cdr region))
+                     (goto-char (car region)))
+            (goto-char (latex-babel-block-end block))
+            (insert "\n"))
+          (insert text))
+        result)))))
+
+(provide 'latex-babel-results)
+;;; latex-babel-results.el ends here

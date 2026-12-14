@@ -1,0 +1,387 @@
+;;; latex-babel-exec.el --- Run LaTeX source blocks with org-babel backends -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Blaine Mooers
+
+;; Author: Blaine Mooers <blaine-mooers@ou.edu>
+;; URL: https://github.com/MooersLab/latex-babel-el
+
+;; This file is not part of GNU Emacs.
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;;; Commentary:
+
+;; This file is the "chef" of latex-babel.  It turns a parsed block into
+;; the parameter list that org-babel expects, asks the user before
+;; running code, calls `org-babel-execute:LANG', and writes the answer
+;; below the block in LaTeX syntax.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'subr-x)
+(require 'ob-core)
+;; Several backends (ob-R among them) read results with org-table
+;; functions and expect Org to be loaded already.
+(require 'org-table)
+(require 'latex-babel-parse)
+(require 'latex-babel-project)
+(require 'latex-babel-ref)
+(require 'latex-babel-results)
+(require 'latex-babel-cache)
+(require 'latex-babel-noweb)
+(require 'latex-babel-inline)
+
+(defcustom latex-babel-confirm-evaluate t
+  "Whether to ask before a source block runs.
+t means always ask, nil means never ask.  A function is called with
+two arguments, the language and the body, and should return non-nil
+when the user must be asked."
+  :type '(choice (const :tag "Always ask" t)
+                 (const :tag "Never ask" nil)
+                 (function :tag "Decide with a function"))
+  :group 'latex-babel)
+
+(defvar org-babel-current-src-block-location)
+(defvar org-babel-prompt-command)
+(defvar org-babel-shell-set-prompt-commands)
+
+(defconst latex-babel--shell-names
+  '("sh" "bash" "zsh" "fish" "dash" "ksh" "csh" "ash" "mksh" "posh" "shell")
+  "Languages that ob-shell runs.")
+
+;;; Finding the language backend
+
+(defun latex-babel--executor (lang)
+  "Return the org-babel execute function for LANG.
+Load the matching ob- library when it is not loaded yet.  Signal a
+user error when no backend exists."
+  (let ((fn (intern (concat "org-babel-execute:" lang))))
+    (unless (fboundp fn)
+      (or (require (intern (concat "ob-" lang)) nil t)
+          (and (member lang latex-babel--shell-names)
+               (require 'ob-shell nil t))))
+    (unless (fboundp fn)
+      (user-error "No org-babel backend for %s.  Is ob-%s installed?" lang lang))
+    fn))
+
+;;; Header arguments
+
+(defun latex-babel--lang-defaults (lang)
+  "Return the org-babel default header arguments for LANG."
+  (let ((sym (intern (concat "org-babel-default-header-args:" lang))))
+    (and (boundp sym) (eval sym t))))
+
+(defun latex-babel-process-params (block &optional extra-params)
+  "Return the processed org-babel parameters for BLOCK.
+Merge, from weakest to strongest, the global org-babel defaults, the
+language defaults, the file-wide %#+PROPERTY: header-args lines,
+the file-wide header-args:LANG lines, the block's own header
+arguments, and EXTRA-PARAMS.  Resolve :var references in the
+buffer and then run `org-babel-process-params'."
+  (let* ((lang (latex-babel-block-lang block))
+         (merged (org-babel-merge-params
+                  org-babel-default-header-args
+                  (latex-babel--lang-defaults lang)
+                  (org-babel-parse-header-arguments
+                   (latex-babel-buffer-header-args))
+                  (org-babel-parse-header-arguments
+                   (latex-babel-buffer-header-args lang))
+                  (org-babel-parse-header-arguments
+                   (latex-babel-block-header-string block))
+                  extra-params)))
+    (org-babel-process-params (latex-babel-resolve-vars merged))))
+
+(defun latex-babel-block-info (block params)
+  "Return an org-babel info list for BLOCK with processed PARAMS.
+The list has the same shape as `org-babel-get-src-block-info'
+returns, so that ob-core helpers can read it."
+  (list (latex-babel-block-lang block)
+        (latex-babel-block-body block)
+        params
+        ""
+        (latex-babel-block-name block)
+        (latex-babel-block-begin block)
+        nil))
+
+;;; Safety
+
+(defun latex-babel--check-eval (block params)
+  "Signal a user error unless BLOCK with PARAMS may run now."
+  (let ((eval-arg (cdr (assq :eval params)))
+        (lang (latex-babel-block-lang block))
+        (body (latex-babel-block-body block)))
+    (when (member eval-arg '("never" "no"))
+      (user-error "Evaluation of this block is disabled by :eval %s" eval-arg))
+    (let ((ask (or (member eval-arg '("query" "query-export"))
+                   (if (functionp latex-babel-confirm-evaluate)
+                       (funcall latex-babel-confirm-evaluate lang body)
+                     latex-babel-confirm-evaluate))))
+      (when (and ask
+                 (not (yes-or-no-p
+                       (format "Evaluate this %s block%s? " lang
+                               (let ((name (latex-babel-block-name block)))
+                                 (if name (format " (%s)" name) ""))))))
+        (user-error "Evaluation cancelled")))))
+
+;;; Commands
+
+;;; Running
+
+(defun latex-babel--block-or-error (block)
+  "Return BLOCK, or the block at point, or signal a user error."
+  (or block (latex-babel-block-at-point)
+      (user-error "No source block at point")))
+
+(defun latex-babel--run (block params)
+  "Run BLOCK with processed PARAMS and return the raw result.
+Handle :dir, the vector and table wrapping of single values, and
+:file output in the same way as `org-babel-execute-src-block'."
+  (let* ((lang (or (latex-babel-block-lang block)
+                   (user-error "Cannot tell the language; add %%#+header: :lang LANG")))
+         (fn (latex-babel--executor lang))
+         (rp (cdr (assq :result-params params)))
+         (dir (cdr (assq :dir params)))
+         (default-directory
+          (let ((default-directory (latex-babel-document-directory)))
+            (if (and (stringp dir) (not (string-empty-p dir)))
+                (file-name-as-directory (expand-file-name dir))
+              default-directory)))
+         (org-babel-current-src-block-location
+          (copy-marker (latex-babel-block-begin block)))
+         (result (funcall fn (latex-babel-block-expanded-body block params :eval)
+                          params)))
+    (when (and (eq (cdr (assq :result-type params)) 'value)
+               (or (member "vector" rp) (member "table" rp))
+               (not (listp result)))
+      (setq result (list (list result))))
+    (let ((file (and (member "file" rp) (cdr (assq :file params)))))
+      (when file
+        (when (and result (not (or (member "link" rp) (member "graphics" rp))))
+          (with-temp-file file
+            (insert (org-babel-format-result result (cdr (assq :sep params))))))
+        (setq result (file-relative-name (expand-file-name file)
+                                         (latex-babel--document-directory)))))
+    result))
+
+(defvar latex-babel--document-directory nil
+  "Directory of the LaTeX document whose block is running.")
+
+(defun latex-babel--document-directory ()
+  "Return the directory that file results are relative to."
+  (or latex-babel--document-directory default-directory))
+
+(defun latex-babel--prepare-params (block extra-params)
+  "Return processed parameters for BLOCK with EXTRA-PARAMS.
+Turn a :file extension into a file name as Org does."
+  (let ((params (latex-babel-process-params block extra-params)))
+    (when (member "file" (cdr (assq :result-params params)))
+      (org-babel-generate-file-param (latex-babel-block-name block) params))
+    params))
+
+(defun latex-babel-evaluate-block (block &optional extra-params)
+  "Run BLOCK with EXTRA-PARAMS and return its value without inserting it.
+This is what a :var reference to a named block uses.  With
+:cache yes and stored results whose hash still matches, return the
+stored results without running the code."
+  (let* ((params (latex-babel--prepare-params block extra-params))
+         (hit (and (latex-babel-cache-p params)
+                   (latex-babel-cache-hit
+                    block params (latex-babel-block-hash
+                     block params
+                     (latex-babel-block-expanded-body block params :eval))))))
+    (if hit
+        (cdr hit)
+      (latex-babel--check-eval block params)
+      (latex-babel--run block params))))
+
+;;;###autoload
+(defun latex-babel-execute-src-block (&optional block force)
+  "Run the source BLOCK at point and insert its results below it.
+Return the result value.  With :cache yes, skip the run when the
+stored results still match the code and its inputs.  FORCE, or a
+prefix argument when called interactively, runs the block even
+when the cache matches."
+  (interactive (list nil current-prefix-arg))
+  (let* ((block (latex-babel--block-or-error block))
+         (latex-babel--document-directory (latex-babel-document-directory))
+         (params (latex-babel--prepare-params block nil))
+         (hash (and (latex-babel-cache-p params)
+                    (latex-babel-block-hash
+                     block params
+                     (latex-babel-block-expanded-body block params :eval))))
+         (hit (and (not force) (latex-babel-cache-hit block params hash))))
+    (if hit
+        (progn
+          (message "latex-babel: results are up to date (cached)")
+          (cdr hit))
+      (latex-babel--check-eval block params)
+      (let ((result (latex-babel--run block params)))
+        (prog1 (latex-babel-insert-result result params block hash)
+          (message "latex-babel: %s block finished"
+                   (latex-babel-block-lang block)))))))
+
+;;; Sessions
+
+(defun latex-babel--session-params (block)
+  "Return the processed parameters of BLOCK, checking that it has a session."
+  (let* ((params (latex-babel--prepare-params block nil))
+         (session (cdr (assq :session params))))
+    (when (or (null session) (equal session "none"))
+      (user-error "This block does not use a session; add :session NAME"))
+    params))
+
+(defun latex-babel--initiate-session (lang params &optional prep)
+  "Start or find the session for LANG described by PARAMS.
+With PREP, first load the :var values into the session.  Return the
+session buffer.  Shell languages share ob-shell's session function."
+  (let* ((session (cdr (assq :session params)))
+         (dir (cdr (assq :dir params)))
+         (default-directory (if (and (stringp dir) (not (string-empty-p dir)))
+                                (file-name-as-directory (expand-file-name dir))
+                              default-directory))
+         (init (intern (format "org-babel-%s-initiate-session" lang)))
+         (shell-p (and (not (fboundp init))
+                       (member lang latex-babel--shell-names)))
+         (init (if shell-p 'org-babel-sh-initiate-session init))
+         (prep-cmd (intern (concat "org-babel-prep-session:" lang))))
+    (unless (fboundp init)
+      (user-error "The %s backend has no session support" lang))
+    (when prep
+      (unless (fboundp prep-cmd)
+        (user-error "The %s backend cannot load variables into a session" lang))
+      (funcall prep-cmd session params))
+    (if (not shell-p)
+        (funcall init session params)
+      ;; ob-shell sets these two variables inside org-babel-execute:LANG,
+      ;; so they must be set here too when a session starts on its own.
+      (let ((shell-file-name (if (equal lang "shell") shell-file-name lang))
+            (org-babel-prompt-command
+             (and (boundp 'org-babel-shell-set-prompt-commands)
+                  (or (cdr (assoc lang org-babel-shell-set-prompt-commands))
+                      (alist-get t org-babel-shell-set-prompt-commands)))))
+        (funcall init session params)))))
+
+;;;###autoload
+(defun latex-babel-switch-to-session (&optional prep)
+  "Show the session buffer of the source block at point.
+Start the session when it is not running.  With PREP, or a prefix
+argument, first load the block's :var values into the session."
+  (interactive "P")
+  (let* ((block (latex-babel--block-or-error nil))
+         (lang (latex-babel-block-lang block))
+         (_ (latex-babel--executor lang))
+         (params (latex-babel--session-params block))
+         (buf (latex-babel--initiate-session lang params prep)))
+    (unless (buffer-live-p (and buf (get-buffer buf)))
+      (user-error "The %s backend did not return a session buffer" lang))
+    (pop-to-buffer buf)))
+
+;;;###autoload
+(defun latex-babel-load-in-session ()
+  "Send the body of the source block at point to its session.
+The code runs in the session buffer and no results are inserted."
+  (interactive)
+  (let* ((block (latex-babel--block-or-error nil))
+         (lang (latex-babel-block-lang block))
+         (_ (latex-babel--executor lang))
+         (params (latex-babel--session-params block))
+         (cmd (intern (concat "org-babel-load-session:" lang))))
+    (unless (fboundp cmd)
+      (user-error "The %s backend cannot load code into a session" lang))
+    (latex-babel--check-eval block params)
+    (let ((buf (funcall cmd (cdr (assq :session params))
+                        (latex-babel-block-expanded-body block params :eval)
+                        params)))
+      (when (and buf (get-buffer buf))
+        (display-buffer buf)))))
+
+;;;###autoload
+(defun latex-babel-execute-buffer ()
+  "Run every source block in the buffer from top to bottom.
+Then run every inline \\lbinline call.  Blocks with :eval never are
+skipped."
+  (interactive)
+  (let ((count 0))
+    (save-excursion
+      (goto-char (point-min))
+      (let ((case-fold-search nil))
+        (while (re-search-forward (latex-babel--begin-regexp) nil t)
+          (let ((block (save-excursion
+                         (goto-char (match-beginning 0))
+                         (latex-babel-block-at-point))))
+            (when block
+              (let ((eval-arg (cdr (assq :eval (org-babel-parse-header-arguments
+                                                (latex-babel-block-header-string block))))))
+                (unless (member eval-arg '("never" "no"))
+                  (latex-babel-execute-src-block block)
+                  (setq count (1+ count))))
+              ;; Re-parse, because the results changed the buffer.
+              (goto-char (latex-babel-block-end
+                          (save-excursion
+                            (goto-char (latex-babel-block-begin block))
+                            (end-of-line)
+                            (latex-babel-block-at-point)))))))))
+    (setq count (+ count (latex-babel-execute-inline-buffer)))
+    (message "latex-babel: ran %d blocks and inline calls" count)))
+
+;;;###autoload
+(defun latex-babel-execute-project ()
+  "Run every block and inline call in every file of the document.
+Files run in reading order, starting from the main file, so results
+that later chapters read with :var are fresh.  Files that were not
+open are opened, saved and closed again; files that were already open
+are left with their new results unsaved, for you to review."
+  (interactive)
+  (let ((files (if (latex-babel-project-multi-file-p)
+                   (latex-babel-project-files)
+                 (list (or (latex-babel-current-file)
+                           (user-error "The buffer has no file")))))
+        (unsaved nil))
+    (let ((latex-babel--active-master (and (cdr files) (car files))))
+    (dolist (file files)
+      (let* ((open (find-buffer-visiting file))
+             (buf (or open (latex-babel-find-file-plain file))))
+        (with-current-buffer buf
+          (latex-babel-execute-buffer)
+          (cond
+           ((not open) (save-buffer) (kill-buffer buf))
+           ((buffer-modified-p) (push (buffer-name) unsaved)))))))
+    (message "latex-babel: ran %d file%s%s" (length files)
+             (if (= (length files) 1) "" "s")
+             (if unsaved
+                 (concat "; unsaved: " (string-join (nreverse unsaved) ", "))
+               ""))
+    (length files)))
+
+;;;###autoload
+(defun latex-babel-remove-result (&optional block)
+  "Delete the results of the source BLOCK at point."
+  (interactive)
+  (let* ((block (or block (latex-babel-block-at-point)
+                    (user-error "No source block at point")))
+         (region (latex-babel-result-region block)))
+    (when region
+      (delete-region (latex-babel-block-end block) (cdr region)))))
+
+;;;###autoload
+(defun latex-babel-next-src-block (&optional n)
+  "Move point to the start of the Nth next source block."
+  (interactive "p")
+  (let ((case-fold-search nil))
+    (end-of-line)
+    (unless (re-search-forward (latex-babel--begin-regexp) nil t (or n 1))
+      (beginning-of-line)
+      (user-error "No further source blocks"))
+    (beginning-of-line)))
+
+;;;###autoload
+(defun latex-babel-previous-src-block (&optional n)
+  "Move point to the start of the Nth previous source block."
+  (interactive "p")
+  (let ((case-fold-search nil))
+    (beginning-of-line)
+    (unless (re-search-backward (latex-babel--begin-regexp) nil t (or n 1))
+      (user-error "No earlier source blocks"))))
+
+(provide 'latex-babel-exec)
+;;; latex-babel-exec.el ends here

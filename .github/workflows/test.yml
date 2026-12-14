@@ -1,0 +1,57 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Emacs ${{ matrix.emacs }}${{ matrix.org-from-elpa && ' + Org from ELPA' || '' }}
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.emacs == 'snapshot' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        emacs: ['29.4', '30.2', '31.1', 'snapshot']
+        org-from-elpa: [false]
+        include:
+          - emacs: '31.1'
+            org-from-elpa: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: purcell/setup-emacs@master
+        with:
+          version: ${{ matrix.emacs }}
+
+      - name: Install Python, R and LaTeX
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3 r-base-core latexmk texlive-latex-recommended
+
+      - name: Install package-lint, polymode, ESS (and Org)
+        env:
+          LB_ORG_FROM_ELPA: ${{ matrix.org-from-elpa && '1' || '' }}
+        run: make deps
+
+      - name: Use the Org from ELPA
+        if: ${{ matrix.org-from-elpa }}
+        run: echo "ORG_DIR=$(ls -d "$PWD"/.deps/org-[0-9]* | head -n 1)" >> "$GITHUB_ENV"
+
+      - name: Show what the Makefile found
+        run: make where-ess
+
+      - name: Byte-compile
+        run: make compile
+
+      - name: Checkdoc
+        run: make checkdoc
+
+      - name: package-lint
+        run: make lint
+
+      - name: ERT tests
+        run: make test

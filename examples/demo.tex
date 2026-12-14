@@ -1,0 +1,68 @@
+\documentclass{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{latex-babel}
+%#+PROPERTY: header-args:python :session demo
+
+\begin{document}
+\section*{latex-babel-el demo}
+
+Verbatim output from Python.
+
+%#+name: answer
+%#+header: :results output
+\begin{lbsrc}{python}
+x = 21
+print(x * 2)
+\end{lbsrc}
+%#+RESULTS: answer
+\begin{lbresults}
+42
+\end{lbresults}
+
+A named input table.
+
+%#+name: measurements
+\begin{tabular}{lr}
+\toprule
+sample & value \\
+\midrule
+A & 1.5 \\
+B & 2.5 \\
+\bottomrule
+\end{tabular}
+
+A block that reads the table with :var and returns a new table.
+
+%#+name: doubled
+%#+header: :var data=measurements :colnames yes
+%#+header: :caption Doubled values :label tab:doubled
+\begin{lbsrc}{python}
+[[name, 2 * v] for name, v in data]
+\end{lbsrc}
+%#+RESULTS: doubled
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lr}
+\toprule
+sample & value \\
+\midrule
+A & 3.0 \\
+B & 5.0 \\
+\bottomrule
+\end{tabular}
+\caption{Doubled values}
+\label{tab:doubled}
+\end{table}
+
+Raw LaTeX from Emacs Lisp.
+
+%#+header: :results raw
+\begin{lbsrc}{elisp}
+(format "The mean is $%.2f$." (/ (+ 1.5 2.5) 2))
+\end{lbsrc}
+%#+RESULTS:
+%#+begin_raw_results
+The mean is $2.00$.
+%#+end_raw_results
+
+\end{document}

@@ -1,0 +1,46 @@
+%% latex-babel.sty
+%% Companion style file for the latex-babel-el Emacs package.
+%% Copyright (C) 2026 Blaine Mooers
+%% SPDX-License-Identifier: LPPL-1.3c
+%%
+%% Usage:
+%%   \usepackage{latex-babel}           % code typeset with fancyvrb
+%%   \usepackage[minted]{latex-babel}   % code typeset with minted (needs -shell-escape)
+%%
+%% Environments:
+%%   \begin{lbsrc}{python} ... \end{lbsrc}   a source block
+%%   \begin{lbresults} ... \end{lbresults}   results that latex-babel-el inserts
+%%
+%% Also loads booktabs (for table results) and graphicx (for figure results).
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{latex-babel}[2026/12/14 v0.8.0 Source and results environments for latex-babel-el]
+
+\newif\iflb@minted
+\lb@mintedfalse
+\DeclareOption{minted}{\lb@mintedtrue}
+\ProcessOptions\relax
+
+\RequirePackage{fancyvrb}
+\RequirePackage{booktabs}
+\RequirePackage{graphicx}
+
+\iflb@minted
+  \RequirePackage{minted}
+  \newenvironment{lbsrc}[1]%
+    {\VerbatimEnvironment\begin{minted}[frame=single,fontsize=\small]{#1}}%
+    {\end{minted}}
+\else
+  \newenvironment{lbsrc}[1]%
+    {\VerbatimEnvironment\begin{Verbatim}[frame=single,fontsize=\small,label={\textsf{#1}}]}%
+    {\end{Verbatim}}
+\fi
+
+\DefineVerbatimEnvironment{lbresults}{Verbatim}%
+  {frame=leftline,framerule=0.8pt,framesep=3mm,fontsize=\small}
+
+% Inline code: \lbinline[headers]{lang}{code} prints nothing, and the
+% value that latex-babel-el writes after it in \lbresult{...} is printed.
+\newcommand{\lbinline}[3][]{}
+\newcommand{\lbresult}[1]{#1}
+
+\endinput

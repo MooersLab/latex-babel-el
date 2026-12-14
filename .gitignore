@@ -1,0 +1,9 @@
+*.elc
+/.deps/
+*-woven.tex
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+_minted*/
+.checkdoc.log

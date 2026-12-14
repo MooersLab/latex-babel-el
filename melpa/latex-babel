@@ -1,0 +1,4 @@
+(latex-babel :fetcher github
+             :repo "MooersLab/latex-babel-el"
+             :files (:defaults "latex-babel.sty"
+                     (:exclude "latex-babel-polymode.el")))

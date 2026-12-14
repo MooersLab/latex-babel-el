@@ -1,0 +1,24 @@
+# latexmkrc for documents that use latex-babel-el
+#
+# Copy this file next to your document (it may also be ~/.latexmkrc)
+# and compile as usual with:
+#
+#     latexmk paper.tex
+#
+# Before each pdflatex run, Emacs weaves paper.tex into paper-woven.tex
+# (applying :exports and removing the %#+ lines), and pdflatex then
+# compiles the woven file.  The PDF is still called paper.pdf.
+#
+# To run the code blocks during the weave, set an environment variable:
+#
+#     LATEX_BABEL_EVALUATE=1 latexmk paper.tex
+#
+# Change the two paths below to match your machine.
+
+my $latex_babel_dir = "$ENV{HOME}/6112MooersLabGitHubLabRepos/latex-babel-el";
+my $emacs = "emacs";
+
+$pdf_mode = 1;
+$pdflatex = "$emacs -Q --batch -L $latex_babel_dir -l latex-babel "
+          . "-f latex-babel-weave-batch %S "
+          . "&& pdflatex -shell-escape -interaction=nonstopmode %O -jobname=%R %R-woven.tex";

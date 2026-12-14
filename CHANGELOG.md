@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes to latex-babel-el are listed here.
+Versions follow the phases of `latex-babel-el-plan.org`.
+
+## 0.8.0 (2026-12-14)
+
+- Documents split over several files: the main file comes from a `%!TEX root` comment or AUCTeX's `TeX-master`.
+- `:var` and noweb references look in every file of the document, and `FILE.tex:NAME` names a file directly.
+- `:noweb-ref` blocks are joined across files, and chapters inherit the main file's `%#+PROPERTY` lines.
+- Code runs in the main file's folder, and `:file` and `:tangle` paths start there.
+- Weaving and compiling handle every file; `latex-babel-execute-project` (`C-c , B`) and `latex-babel-tangle-project` (`C-c , T`) are new, and so is `latex-babel-find-master-file` (`C-c , f`).
+- Link comments in tangled files name the document relative to the tangled file.
+
+## 0.7.0 (2026-12-14)
+
+- Release preparation: GitHub Actions CI on Emacs 29.4, 30.2, 31.1 and the development snapshot, plus one run against the newest Org from GNU ELPA.
+- `make lint` runs package-lint, and `make deps` installs package-lint, polymode and ESS into `.deps`.
+- `make checkdoc` now fails when checkdoc prints a warning.
+- `latex-babel-compile` adds the package folder to `TEXINPUTS`, so LaTeX finds `latex-babel.sty` without a copy beside the document.
+- New command `latex-babel-copy-sty` copies `latex-babel.sty` into a folder, for AUCTeX or latexmk runs outside Emacs.
+- MELPA recipe draft in `melpa/latex-babel`, LICENSE file and `.gitignore`.
+
+## 0.6.0 (2026-12-14)
+
+- `C-c '` edits a block in its language's major mode in a separate buffer.
+- Inline code with `\lbinline[opts]{lang}{code}` and `\lbresult{...}`; `C-c , i` runs every inline call.
+- Optional polymode support in `latex-babel-polymode.el`.
+
+## 0.5.0 (2026-12-14)
+
+- Weaving to `NAME-woven.tex` with `:exports`, compiling with latexmk, an AUCTeX command and an example `latexmkrc`.
+
+## 0.4.0 (2026-12-14)
+
+- Noweb references, tangling with `:comments link`, and detangling.
+
+## 0.3.0 (2026-12-14)
+
+- `:cache yes`, sessions for Python, R and shell, and the session commands.
+
+## 0.2.0 (2026-12-14)
+
+- Tables, lists, raw LaTeX, files and figures as results, `:var` references and file-wide header arguments.
+
+## 0.1.0 (2026-12-14)
+
+- Parser, executor through org-babel backends, verbatim results, `C-c C-c` and the minor mode.

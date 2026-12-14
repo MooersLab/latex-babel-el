@@ -14,7 +14,7 @@ Org-babel-style literate programming in LaTeX buffers.
 Write a `minted`, `lstlisting`, `Verbatim` or `lbsrc` block in a `.tex` file, press `C-c C-c` inside it, and the results appear below the block.
 The package reuses the language backends that ship with Org (`ob-python`, `ob-R`, `ob-shell` and the rest), so every language that org-babel supports works here.
 
-Status: version 0.7.0, phases 1 to 7 of the plan in `latex-babel-el-plan.org`.
+Status: version 0.8.0, phases 1 to 8 of the plan in `latex-babel-el-plan.org`.
 See `examples/demo.tex` for a document that was run with `latex-babel-execute-buffer`.
 
 ## Example
@@ -87,6 +87,9 @@ For AUCTeX or latexmk runs outside Emacs, `M-x latex-babel-copy-sty` copies the 
 | `C-c , m`   | `latex-babel-compile` (weave, then latexmk; `C-u` runs blocks first) |
 | `C-c , v`   | `latex-babel-expand-src-block` (show the block with noweb expanded) |
 | `C-c , i`   | `latex-babel-execute-inline-buffer` (run every inline call)        |
+| `C-c , B`   | `latex-babel-execute-project` (run every file of the document)      |
+| `C-c , T`   | `latex-babel-tangle-project` (tangle every file of the document)    |
+| `C-c , f`   | `latex-babel-find-master-file` (visit the main file)                |
 
 ## How it compares with knitr and PythonTeX
 
@@ -245,7 +248,39 @@ In each, the PDF keeps the document's name (`paper.pdf`), because latexmk is cal
    Then `latexmk paper.tex` weaves before every pdflatex run, and `LATEX_BABEL_EVALUATE=1 latexmk paper.tex` runs the blocks too.
 
 Error line numbers in the LaTeX log refer to `paper-woven.tex`.
-Only the main file is woven; files pulled in with `\input` are compiled as written.
+Files pulled in with `\input`, `\include` or `\subfile` are woven too; see the next section.
+
+## Documents split over several files
+
+A thesis or a book is often one main file that pulls in chapter files with `\input`, `\include` or `\subfile`.
+latex-babel treats such a document as one.
+Think of the main file as the table of contents of a binder: it does not hold the chapters, but it says which ones belong and in what order.
+
+A chapter finds its main file in one of two ways.
+
+```latex
+%!TEX root = ../main.tex
+```
+
+The comment above goes in the first lines of the chapter.
+AUCTeX users can instead set `TeX-master` as a file-local variable, which AUCTeX does when it asks for the master file.
+A file with neither is its own main file.
+
+What follows from the main file:
+
+| Feature               | Behaviour in a document of several files                                                  |
+|-----------------------|-------------------------------------------------------------------------------------------|
+| `:var` and noweb      | A name not found in the current file is looked up in the other files, in reading order.   |
+| `:var` with a file    | `:var x=ch/data.tex:table1` looks only in that file.                                      |
+| `:noweb-ref`          | Blocks with the same `:noweb-ref` are joined across all files, in reading order.          |
+| `%#+PROPERTY`         | Chapters inherit the main file's header arguments, and their own lines override them.     |
+| Folder                | Code runs in the main file's folder, and `:file` and `:tangle` paths start there, as LaTeX's do. |
+| `C-c , B`             | Runs every file, from the main file down. Files that were not open are saved and closed; open files keep their new results unsaved for review. |
+| `C-c , w` and `C-c , m` | Weave every file into its `-woven.tex` copy, point the include commands at the copies, and compile the main file. |
+| `C-c , T`             | Tangles every file; blocks from several files that share a target go into one file.      |
+
+Include commands inside comments and files that do not exist are skipped.
+Set `latex-babel-project-lookup` to nil to keep every file on its own.
 
 ## Editing a block with `C-c '`
 

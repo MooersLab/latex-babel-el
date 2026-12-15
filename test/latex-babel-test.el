@@ -227,5 +227,57 @@ buffer when there is no marker.  Confirmation prompts are off."
       (latex-babel-ctrl-c-ctrl-c)
       (should called))))
 
+;;; Regression tests from the 2026-12-15 maintainability review
+;;
+;; Each test below shows a bug that the review found.  They are marked
+;; :expected-result :failed, so "make test" stays green while the bug
+;; is there.  When a fix lands, the test passes, ERT reports it as an
+;; unexpected result, and the marker must be removed in the same change.
+
+(defvar latex-babel-test--inline-log nil
+  "Values that the inline calls of a test pushed, newest first.")
+
+(ert-deftest latex-babel-test-regression-inline-order ()
+  "Inline calls in a buffer run in reading order, top to bottom.
+With a :session, later calls may use values from earlier ones, so the
+order matters.  Bug: they run bottom to top."
+  :expected-result :failed
+  (setq latex-babel-test--inline-log nil)
+  (latex-babel-test-with-buffer
+      (concat "First \\lbinline{elisp}{(progn (push 1 latex-babel-test--inline-log) 1)}.\n"
+              "Second \\lbinline{elisp}{(progn (push 2 latex-babel-test--inline-log) 2)}.\n")
+    (latex-babel-execute-inline-buffer)
+    (should (equal (reverse latex-babel-test--inline-log) '(1 2)))))
+
+(ert-deftest latex-babel-test-regression-property-eval-never ()
+  "A file-wide :eval never makes `latex-babel-execute-buffer' skip blocks.
+A block that sets :eval yes itself still runs.  Bug: the skip test reads
+only the block's own headers, so the run stops with a user error."
+  :expected-result :failed
+  (latex-babel-test-with-buffer
+      (concat "%#+PROPERTY: header-args :eval never\n"
+              "\\begin{lbsrc}{elisp}\n(+ 1 2)\n\\end{lbsrc}\n"
+              "Text.\n"
+              "%#+header: :eval yes\n"
+              "\\begin{lbsrc}{elisp}\n(+ 20 22)\n\\end{lbsrc}\n")
+    (latex-babel-execute-buffer)
+    (should-not (string-match-p "^3$" (buffer-string)))
+    (should (string-match-p "^42$" (buffer-string)))))
+
+(ert-deftest latex-babel-test-regression-inline-eval-never ()
+  "An inline call with :eval never is skipped by `latex-babel-execute-buffer'.
+Blocks and other inline calls still run.  Bug: the call signals a user
+error and stops the whole run."
+  :expected-result :failed
+  (latex-babel-test-with-buffer
+      (concat "\\begin{lbsrc}{elisp}\n(+ 1 2)\n\\end{lbsrc}\n"
+              "Skip \\lbinline[:eval never]{elisp}{(* 1 1)}.\n"
+              "Run \\lbinline{elisp}{(* 6 7)}.\n")
+    (latex-babel-execute-buffer)
+    (let ((text (buffer-string)))
+      (should (string-match-p "^3$" text))
+      (should-not (string-match-p (regexp-quote "(* 1 1)}\\lbresult") text))
+      (should (string-match-p (regexp-quote "(* 6 7)}\\lbresult{42}") text)))))
+
 (provide 'latex-babel-test)
 ;;; latex-babel-test.el ends here

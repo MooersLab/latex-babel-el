@@ -17,6 +17,12 @@
 (setq package-archives '(("gnu" . "https://elpa.gnu.org/packages/")
                          ("melpa" . "https://melpa.org/packages/")))
 (package-initialize)
+;; Without the package lists, package-lint reports every dependency,
+;; even Org, as "not installable".  "make deps" downloads the lists, but
+;; "make lint" also works on a machine that already has package-lint
+;; installed elsewhere, so fetch the lists here when they are missing.
+(unless package-archive-contents
+  (package-refresh-contents))
 (setq package-lint-main-file "latex-babel.el")
 
 ;;; lint-setup.el ends here

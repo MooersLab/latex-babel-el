@@ -112,7 +112,7 @@ returns, so that ob-core helpers can read it."
   (let ((eval-arg (cdr (assq :eval params)))
         (lang (latex-babel-block-lang block))
         (body (latex-babel-block-body block)))
-    (when (member eval-arg '("never" "no"))
+    (unless (latex-babel-eval-allowed-p params :eval)
       (user-error "Evaluation of this block is disabled by :eval %s" eval-arg))
     (let ((ask (or (member eval-arg '("query" "query-export"))
                    (if (functionp latex-babel-confirm-evaluate)
@@ -363,8 +363,9 @@ The code runs in the session buffer and no results are inserted."
 ;;;###autoload
 (defun latex-babel-execute-buffer ()
   "Run every source block in the buffer from top to bottom.
-Then run every inline \\lbinline call.  Blocks with :eval never are
-skipped."
+Then run every inline \\lbinline call, also from top to bottom.
+Blocks and inline calls with :eval never or no are skipped, whether
+the value is set on them or in a %#+PROPERTY line."
   (interactive)
   (let ((count 0))
     (save-excursion
@@ -375,11 +376,12 @@ skipped."
                          (goto-char (match-beginning 0))
                          (latex-babel-block-at-point))))
             (when block
-              (let ((eval-arg (cdr (assq :eval (org-babel-parse-header-arguments
-                                                (latex-babel-block-header-string block))))))
-                (unless (member eval-arg '("never" "no"))
-                  (latex-babel-execute-src-block block)
-                  (setq count (1+ count))))
+              ;; Read :eval with the file-wide %#+PROPERTY lines merged
+              ;; in, so a document-wide :eval never skips the block.
+              (when (latex-babel-eval-allowed-p
+                     (latex-babel--block-params-raw block) :eval)
+                (latex-babel-execute-src-block block)
+                (setq count (1+ count)))
               ;; Re-parse, because the results changed the buffer.
               (goto-char (latex-babel-block-end
                           (save-excursion

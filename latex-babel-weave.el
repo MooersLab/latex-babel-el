@@ -129,11 +129,10 @@ when the body is shown as written."
                (setq pos (match-beginning 0))))
       (let* ((block (save-excursion (goto-char pos) (end-of-line)
                                     (latex-babel-block-at-point)))
-             (params (and block (latex-babel--block-params-raw block)))
-             (eval-arg (cdr (assq :eval params))))
+             (params (and block (latex-babel--block-params-raw block))))
         (when (and block
                    (latex-babel-block-lang block)
-                   (not (member eval-arg '("never" "no" "never-export" "no-export")))
+                   (latex-babel-eval-allowed-p params :export)
                    (not (member "none" (split-string (or (cdr (assq :results params)) "")))))
           (latex-babel-execute-src-block block))
         ;; Move past this block, re-reading it because results changed.
@@ -143,10 +142,8 @@ when the body is shown as written."
                       (if b (latex-babel-block-end b) (line-end-position))))))))
   (latex-babel-map-inline-calls
    (lambda (call)
-     (let ((eval-arg (cdr (assq :eval (org-babel-parse-header-arguments
-                                       (latex-babel-inline-header-string call))))))
-       (unless (member eval-arg '("never" "no" "never-export" "no-export"))
-         (latex-babel-execute-inline call))))))
+     (when (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :export)
+       (latex-babel-execute-inline call)))))
 
 ;;; Weaving
 

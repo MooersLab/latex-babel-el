@@ -3,6 +3,14 @@
 All notable changes to latex-babel-el are listed here.
 Versions follow the phases of `latex-babel-el-plan.org`.
 
+## Unreleased
+
+- Inline `\lbinline` calls now run from top to bottom, so a call in a `:session` can use what an earlier call set up.
+- `latex-babel-execute-buffer` skips blocks whose `:eval never` or `:eval no` comes from a `%#+PROPERTY` line, instead of stopping with an error.
+- `latex-babel-execute-buffer` skips inline calls with `:eval never` or `:eval no`, instead of stopping with an error.
+- One test, `latex-babel-eval-allowed-p`, now decides for every command whether a block may run.
+- Three regression tests cover these fixes.
+
 ## 0.9.0 (2026-12-14)
 
 - Jupyter kernels through emacs-jupyter: blocks whose language matches `latex-babel-org-buffer-languages` (by default `jupyter` and `jupyter-LANG`) run synchronously (`:async no`) in a hidden Org buffer.

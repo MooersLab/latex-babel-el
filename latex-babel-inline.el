@@ -35,6 +35,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'latex-babel-parse)
+(require 'latex-babel-noweb)
 
 (declare-function latex-babel-process-params "latex-babel-exec" (block &optional extra-params))
 (declare-function latex-babel--run "latex-babel-exec" (block params))
@@ -184,25 +185,41 @@ Return the value."
     value))
 
 (defun latex-babel-map-inline-calls (fn)
-  "Call FN with each inline call in the buffer, from bottom to top.
-Going upward keeps the earlier positions valid while FN edits."
-  (save-excursion
-    (goto-char (point-max))
-    (let ((case-fold-search nil))
-      (while (search-backward "\\lbinline" nil t)
-        (let ((call (latex-babel--parse-inline-at (point))))
-          (when call
-            (save-excursion (funcall fn call))))))))
+  "Call FN with each inline call in the buffer, from top to bottom.
+Calls run in reading order, so a call in a :session can use what an
+earlier call set up.  A marker is placed at every call first, and
+each call is parsed again just before FN sees it, so the results
+that FN inserts do not leave later positions stale."
+  (let (markers)
+    (save-excursion
+      (goto-char (point-min))
+      (let ((case-fold-search nil))
+        (while (search-forward "\\lbinline" nil t)
+          (push (copy-marker (match-beginning 0)) markers))))
+    (setq markers (nreverse markers))
+    (unwind-protect
+        (dolist (m markers)
+          (save-excursion
+            (let ((call (latex-babel--parse-inline-at m)))
+              (when call (funcall fn call)))))
+      (dolist (m markers) (set-marker m nil)))))
+
+(defun latex-babel-inline-params-raw (call)
+  "Return the unprocessed header arguments of the inline CALL.
+They include the file-wide %#+PROPERTY lines."
+  (latex-babel--block-params-raw (latex-babel--inline-block call)))
 
 ;;;###autoload
 (defun latex-babel-execute-inline-buffer ()
-  "Run every inline call in the buffer.  Return how many ran."
+  "Run every inline call in the buffer, from top to bottom.
+Calls with :eval never or no are skipped.  Return how many ran."
   (interactive)
   (let ((count 0))
     (latex-babel-map-inline-calls
      (lambda (call)
-       (latex-babel-execute-inline call)
-       (setq count (1+ count))))
+       (when (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :eval)
+         (latex-babel-execute-inline call)
+         (setq count (1+ count)))))
     (when (called-interactively-p 'interactive)
       (message "latex-babel: ran %d inline calls" count))
     count))

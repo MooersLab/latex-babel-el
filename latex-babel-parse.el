@@ -286,6 +286,26 @@ first, so the chapter inherits them and can override them."
                                    (nreverse parts)))
                    " "))))
 
+;;; Whether a block may run
+
+(defconst latex-babel--eval-off-values
+  '((:eval . ("never" "no"))
+    (:export . ("never" "no" "never-export" "no-export")))
+  "Values of :eval that stop a block from running, by context.
+A block with one of these values never runs in that context.  On
+export, never-export and no-export also stop it, as in Org.")
+
+(defun latex-babel-eval-allowed-p (params &optional context)
+  "Return non-nil when a block with header arguments PARAMS may run.
+CONTEXT is :eval (the default) for running from a command, or
+:export for running while weaving.  PARAMS may be processed or
+unprocessed header arguments; only :eval is read.  Every command
+that runs blocks uses this one test, so they all skip the same
+blocks."
+  (let ((eval-arg (cdr (assq :eval params)))
+        (off (cdr (assq (or context :eval) latex-babel--eval-off-values))))
+    (not (member eval-arg off))))
+
 (defun latex-babel-find-file-plain (file)
   "Return a buffer visiting FILE, opened without choosing a major mode.
 When FILE is already visited, return that buffer unchanged.

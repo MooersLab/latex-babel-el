@@ -35,7 +35,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'latex-babel-parse)
-(require 'latex-babel-noweb)
 
 (declare-function latex-babel-process-params "latex-babel-exec" (block &optional extra-params))
 (declare-function latex-babel--run "latex-babel-exec" (block params))
@@ -207,7 +206,7 @@ that FN inserts do not leave later positions stale."
 (defun latex-babel-inline-params-raw (call)
   "Return the unprocessed header arguments of the inline CALL.
 They include the file-wide %#+PROPERTY lines."
-  (latex-babel--block-params-raw (latex-babel--inline-block call)))
+  (latex-babel-block-raw-params (latex-babel--inline-block call)))
 
 ;;;###autoload
 (defun latex-babel-execute-inline-buffer ()

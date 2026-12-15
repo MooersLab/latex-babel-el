@@ -129,7 +129,7 @@ when the body is shown as written."
                (setq pos (match-beginning 0))))
       (let* ((block (save-excursion (goto-char pos) (end-of-line)
                                     (latex-babel-block-at-point)))
-             (params (and block (latex-babel--block-params-raw block))))
+             (params (and block (latex-babel-block-raw-params block))))
         (when (and block
                    (latex-babel-block-lang block)
                    (latex-babel-eval-allowed-p params :export)
@@ -200,7 +200,7 @@ With EVALUATE, run the blocks first, in a copy of the buffer."
         (let ((edits nil))
           (latex-babel-map-src-blocks
            (lambda (block)
-             (let* ((params (latex-babel--block-params-raw block))
+             (let* ((params (latex-babel-block-raw-params block))
                     (exports (or (cdr (assq :exports params)) "code"))
                     (region (latex-babel-result-region block))
                     (show-code (member exports '("code" "both")))

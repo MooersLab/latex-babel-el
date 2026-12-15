@@ -10,6 +10,7 @@ Versions follow the phases of `latex-babel-el-plan.org`.
 - `latex-babel-execute-buffer` skips inline calls with `:eval never` or `:eval no`, instead of stopping with an error.
 - One test, `latex-babel-eval-allowed-p`, now decides for every command whether a block may run.
 - Three regression tests cover these fixes.
+- Header arguments are merged in one place, `latex-babel-block-raw-params`, which running, noweb, tangling, weaving and inline calls all use.
 
 ## 0.9.0 (2026-12-14)
 

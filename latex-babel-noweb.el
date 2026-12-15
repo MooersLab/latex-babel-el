@@ -39,17 +39,6 @@
 (defvar latex-babel--noweb-stack nil
   "Names of the noweb references being expanded, to catch cycles.")
 
-(defun latex-babel--block-params-raw (block)
-  "Return the unprocessed header arguments of BLOCK, file defaults included."
-  (let ((lang (latex-babel-block-lang block)))
-    (org-babel-merge-params
-     org-babel-default-header-args
-     (let ((sym (intern (concat "org-babel-default-header-args:" (or lang "")))))
-       (and lang (boundp sym) (eval sym t)))
-     (org-babel-parse-header-arguments (latex-babel-buffer-header-args))
-     (and lang (org-babel-parse-header-arguments (latex-babel-buffer-header-args lang)))
-     (org-babel-parse-header-arguments (latex-babel-block-header-string block)))))
-
 (defun latex-babel-noweb-blocks (name)
   "Return the blocks that the noweb reference NAME stands for.
 A block named NAME wins.  Otherwise return every block whose
@@ -60,7 +49,7 @@ A block named NAME wins.  Otherwise return every block whose
        (cond
         ((equal (latex-babel-block-name block) name)
          (unless named (setq named block)))
-        ((equal (cdr (assq :noweb-ref (latex-babel--block-params-raw block))) name)
+        ((equal (cdr (assq :noweb-ref (latex-babel-block-raw-params block))) name)
          (push block by-ref)))))
     (if named (list named) (nreverse by-ref))))
 
@@ -68,7 +57,7 @@ A block named NAME wins.  Otherwise return every block whose
   "Return the body of BLOCK with its own references expanded for CONTEXT.
 References inside BLOCK are expanded when BLOCK's own :noweb allows
 it in CONTEXT."
-  (let ((params (latex-babel--block-params-raw block)))
+  (let ((params (latex-babel-block-raw-params block)))
     (if (org-babel-noweb-p params context)
         (latex-babel-expand-noweb (latex-babel-block-body block) context)
       (latex-babel-block-body block))))
@@ -98,11 +87,11 @@ CONTEXT are as in `latex-babel--noweb-named-text'."
   (let (blocks)
     (latex-babel-map-src-blocks
      (lambda (block)
-       (when (equal (cdr (assq :noweb-ref (latex-babel--block-params-raw block))) name)
+       (when (equal (cdr (assq :noweb-ref (latex-babel-block-raw-params block))) name)
          (push block blocks))))
     (when blocks
       (setq blocks (nreverse blocks))
-      (cons (cdr (assq :noweb-sep (latex-babel--block-params-raw (car blocks))))
+      (cons (cdr (assq :noweb-sep (latex-babel-block-raw-params (car blocks))))
             (if call
                 (list (latex-babel-value-to-string
                        (latex-babel-evaluate-block (car blocks)

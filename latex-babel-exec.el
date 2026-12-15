@@ -68,30 +68,13 @@ user error when no backend exists."
 
 ;;; Header arguments
 
-(defun latex-babel--lang-defaults (lang)
-  "Return the org-babel default header arguments for LANG."
-  (let ((sym (intern (concat "org-babel-default-header-args:" lang))))
-    (and (boundp sym) (eval sym t))))
-
 (defun latex-babel-process-params (block &optional extra-params)
   "Return the processed org-babel parameters for BLOCK.
-Merge, from weakest to strongest, the global org-babel defaults, the
-language defaults, the file-wide %#+PROPERTY: header-args lines,
-the file-wide header-args:LANG lines, the block's own header
-arguments, and EXTRA-PARAMS.  Resolve :var references in the
-buffer and then run `org-babel-process-params'."
-  (let* ((lang (latex-babel-block-lang block))
-         (merged (org-babel-merge-params
-                  org-babel-default-header-args
-                  (latex-babel--lang-defaults lang)
-                  (org-babel-parse-header-arguments
-                   (latex-babel-buffer-header-args))
-                  (org-babel-parse-header-arguments
-                   (latex-babel-buffer-header-args lang))
-                  (org-babel-parse-header-arguments
-                   (latex-babel-block-header-string block))
-                  extra-params)))
-    (org-babel-process-params (latex-babel-resolve-vars merged))))
+Start from `latex-babel-block-raw-params' with EXTRA-PARAMS, resolve
+:var references in the document, and then run
+`org-babel-process-params'."
+  (org-babel-process-params
+   (latex-babel-resolve-vars (latex-babel-block-raw-params block extra-params))))
 
 (defun latex-babel-block-info (block params)
   "Return an org-babel info list for BLOCK with processed PARAMS.
@@ -379,7 +362,7 @@ the value is set on them or in a %#+PROPERTY line."
               ;; Read :eval with the file-wide %#+PROPERTY lines merged
               ;; in, so a document-wide :eval never skips the block.
               (when (latex-babel-eval-allowed-p
-                     (latex-babel--block-params-raw block) :eval)
+                     (latex-babel-block-raw-params block) :eval)
                 (latex-babel-execute-src-block block)
                 (setq count (1+ count)))
               ;; Re-parse, because the results changed the buffer.

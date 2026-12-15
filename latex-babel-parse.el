@@ -20,6 +20,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'org-macs)
+(require 'ob-core)
 (require 'latex-babel-project)
 
 (defcustom latex-babel-src-environments
@@ -285,6 +286,32 @@ first, so the chapter inherits them and can override them."
       (string-join (delq nil (cons (and inherited (not (string-empty-p inherited)) inherited)
                                    (nreverse parts)))
                    " "))))
+
+;;; Header arguments
+
+(defun latex-babel--lang-defaults (lang)
+  "Return the org-babel default header arguments for LANG, or nil."
+  (when lang
+    (let ((sym (intern (concat "org-babel-default-header-args:" lang))))
+      (and (boundp sym) (eval sym t)))))
+
+(defun latex-babel-block-raw-params (block &optional extra-params)
+  "Return the unprocessed header arguments of BLOCK.
+Merge, from weakest to strongest, the global org-babel defaults, the
+language defaults, the file-wide %#+PROPERTY: header-args lines,
+the file-wide header-args:LANG lines, the block's own header
+arguments, and EXTRA-PARAMS.  This is the only place that sets this
+order, so every command sees the same header arguments.  :var values
+are left as written; `latex-babel-process-params' resolves them."
+  (let ((lang (latex-babel-block-lang block)))
+    (org-babel-merge-params
+     org-babel-default-header-args
+     (latex-babel--lang-defaults lang)
+     (org-babel-parse-header-arguments (latex-babel-buffer-header-args))
+     (and lang (org-babel-parse-header-arguments
+                (latex-babel-buffer-header-args lang)))
+     (org-babel-parse-header-arguments (latex-babel-block-header-string block))
+     extra-params)))
 
 ;;; Whether a block may run
 

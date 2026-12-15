@@ -131,7 +131,7 @@ blocks whose target is that file."
        (setq index (1+ index))
        (let ((lang (latex-babel-block-lang block)))
          (when lang
-           (let* ((raw (latex-babel--block-params-raw block))
+           (let* ((raw (latex-babel-block-raw-params block))
                   (target (latex-babel--tangle-target raw lang)))
              (when (and target (or (null only-file)
                                    (equal (expand-file-name target docdir)

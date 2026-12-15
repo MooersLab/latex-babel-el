@@ -273,5 +273,24 @@ Blocks and other inline calls still run."
       (should-not (string-match-p (regexp-quote "(* 1 1)}\\lbresult") text))
       (should (string-match-p (regexp-quote "(* 6 7)}\\lbresult{42}") text)))))
 
+(ert-deftest latex-babel-test-raw-params-order ()
+  "Header arguments merge in one order, weakest to strongest.
+File-wide lines lose to header-args:LANG lines, which lose to the
+block's own headers, which lose to extra parameters.  Processed
+parameters keep the same winners."
+  (latex-babel-test-with-buffer
+      (concat "%#+PROPERTY: header-args :results output :exports both :session a\n"
+              "%#+PROPERTY: header-args:emacs-lisp :exports code :session b\n"
+              "%#+header: :session c\n"
+              "\\begin{lbsrc}{elisp}\n(+ 1 2)-!-\n\\end{lbsrc}\n")
+    (let* ((block (latex-babel-block-at-point))
+           (raw (latex-babel-block-raw-params block '((:cache . "yes"))))
+           (processed (latex-babel-process-params block '((:cache . "yes")))))
+      (dolist (params (list raw processed))
+        (should (member "output" (split-string (cdr (assq :results params)))))
+        (should (equal (cdr (assq :exports params)) "code"))
+        (should (equal (cdr (assq :session params)) "c"))
+        (should (equal (cdr (assq :cache params)) "yes"))))))
+
 (provide 'latex-babel-test)
 ;;; latex-babel-test.el ends here

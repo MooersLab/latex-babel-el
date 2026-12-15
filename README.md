@@ -39,6 +39,7 @@ See `examples/demo.tex` for a document that was run with `latex-babel-execute-bu
 - [Editing a block with `C-c '`](#editing-a-block-with-c-c-)
 - [Inline code](#inline-code)
 - [Jupyter kernels](#jupyter-kernels)
+  - [Troubleshooting the zmq module](#troubleshooting-the-zmq-module)
 - [Tests](#tests)
 - [Update history](#update-history)
 - [License](#license)
@@ -475,6 +476,65 @@ Things to know:
 - minted needs a Pygments version with the `org` lexer; check with `pygmentize -L lexers | grep org`. Or set `latex-babel-org-results-environment` to `("verbatim" . nil)`.
 - Any block can ask for the same treatment with `:results org`, and `latex-babel-org-buffer-languages` lists the languages that run in the hidden Org buffer.
 - Inline `\lbinline` calls to Jupyter kernels are not supported, because the value would arrive as Org text.
+
+### Troubleshooting the zmq module
+
+emacs-jupyter talks to kernels through [emacs-zmq](https://github.com/nnicandro/emacs-zmq), a compiled Emacs module (`emacs-zmq.dylib` on macOS, `emacs-zmq.so` on Linux).
+When that module is broken, `C-c C-c` on a Jupyter block fails before latex-babel sees any result.
+These problems are in the emacs-zmq build, not in latex-babel.
+
+**Symptom: `symbol not found in flat namespace '__ZTTNSt7__cxx11...'` (macOS).**
+The module was built with GCC against GCC's C++ library (libstdc++), but Emacs on macOS loads Apple's libc++.
+This happens when GCC (from MacPorts or Homebrew) comes before Apple's compilers on `PATH`, or when `CFLAGS`, `LDFLAGS` or `pkg-config` point at MacPorts.
+emacs-zmq's `configure` then cannot find a usable system libzmq, clones and builds its own copy with GCC, and links it in statically.
+Check the module with these commands; a good build links to a system `libzmq` and has no `cxx11` symbols.
+
+```bash
+otool -L emacs-zmq.dylib
+nm -u emacs-zmq.dylib | grep -c cxx11
+```
+
+**Fix: rebuild against Homebrew zeromq with Apple clang.**
+Run this in the emacs-zmq source directory (for straight.el, `straight/repos/emacs-zmq`), in a shell with MacPorts and GCC removed from the environment.
+
+```bash
+brew install zeromq pkg-config autoconf automake libtool
+cd /path/to/emacs-zmq
+make -C src distclean || true
+rm -rf src/libzmq src/.libs emacs-zmq.dylib
+env -i HOME="$HOME" PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin \
+    CC=clang CXX=clang++ \
+    PKG_CONFIG=/opt/homebrew/bin/pkg-config \
+    PKG_CONFIG_PATH=/opt/homebrew/opt/zeromq/lib/pkgconfig \
+    CPPFLAGS=-I/opt/homebrew/opt/zeromq/include \
+    LDFLAGS=-L/opt/homebrew/opt/zeromq/lib \
+    make EMACS=/path/to/your/emacs
+```
+
+Set `EMACS` to the Emacs you actually run, because `zmq.elc` is byte-compiled by it.
+Afterwards `otool -L emacs-zmq.dylib` should list `/opt/homebrew/opt/zeromq/lib/libzmq.5.dylib`.
+Test the module before you restart your main Emacs:
+
+```bash
+/path/to/your/emacs -Q --batch -L /path/to/emacs-zmq \
+    --eval '(progn (require (quote zmq)) (zmq-load) (message "%s" (zmq-version)))'
+```
+
+**Why the old error can come back.**
+Rebuild the whole source tree, as above, rather than copying in one good `emacs-zmq.dylib`.
+With straight.el, the build directory links `src/.libs/emacs-zmq.dylib` back to the repository, and when the module is missing, `zmq-load` offers to run `make` there.
+If an old GCC build is still in `src/.libs`, that `make` copies it over your good module.
+Any change in `straight/repos/emacs-zmq`, even a backup file left there, also makes straight.el rebuild the package at the next start, which removes the module from the build directory and triggers the same prompt.
+Keep backups outside the repository, and answer `y` to the build prompt only when `src/.libs` holds a good build.
+
+**Symptom: `Loading of 'zmq-core' failed`.**
+The module sets itself up only once per Emacs process.
+If `zmq.el` is reloaded after that, for example by a straight.el rebuild inside the running Emacs, its stub functions replace the real ones and the module will not set itself up again.
+Only a new Emacs process clears this, so stop the daemon completely (`M-x kill-emacs`, or `emacsclient -s NAME --eval '(kill-emacs)'`) and start it again; closing the frame is not enough.
+
+**Leaving the debugger.**
+Press `q` only in the `*Backtrace*` buffer.
+A `q` typed into a source buffer that you then save (for example a built-in file such as `compile.el` that the backtrace opened) can break Emacs at the next start, and `load-prefer-newer` makes Emacs load that edited source instead of its `.elc`.
 
 ## Polymode (optional)
 

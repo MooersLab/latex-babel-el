@@ -37,7 +37,7 @@ A block that reads the table with :var and returns a new table.
 %#+header: :var data=measurements :colnames yes
 %#+header: :caption Doubled values :label tab:doubled
 \begin{lbsrc}{python}
-[[name, 2 * v] for name, v in data]
+[[name, 19 * v] for name, v in data]
 \end{lbsrc}
 %#+RESULTS: doubled
 \begin{table}[htbp]
@@ -46,8 +46,8 @@ A block that reads the table with :var and returns a new table.
 \toprule
 sample & value \\
 \midrule
-A & 3.0 \\
-B & 5.0 \\
+A & 28.5 \\
+B & 47.5 \\
 \bottomrule
 \end{tabular}
 \caption{Doubled values}
@@ -58,11 +58,28 @@ Raw LaTeX from Emacs Lisp.
 
 %#+header: :results raw
 \begin{lbsrc}{elisp}
-(format "The mean is $%.2f$." (/ (+ 1.5 2.5) 2))
+(format "The mean is $%.2f$." (/ (+ 11.5 2.5) 2))
 \end{lbsrc}
 %#+RESULTS:
 %#+begin_raw_results
-The mean is $2.00$.
+The mean is $7.00$.
 %#+end_raw_results
+
+
+%#+name: bragg
+%#+header: :lang jupyter-python :session py :results output
+\begin{minted}{python}
+import math
+lam, theta = 1.0332, math.radians(12.5)
+print(f"d = {lam / (2 * math.sin(theta)):.3f} Angstrom")
+print(f"theta = {math.degrees(theta):.1f} degrees")
+\end{minted}
+%#+RESULTS: bragg
+\begin{minted}{org}
+: d = 2.387 Angstrom
+: theta = 12.5 degrees
+\end{minted}
+
+
 
 \end{document}

@@ -18,6 +18,7 @@ Versions follow the phases of `latex-babel-el-plan.org`.
 - One indentation rule: the parser, the edit buffer and detangle all use the indentation that every body line shares (`latex-babel-common-indent`). Detangle used the first line's indentation before, so a block whose first line was indented more than the rest came back changed.
 - Faster multi-file documents: each command keeps a cache of file text, include lists, the main file's `%#+PROPERTY` lines and resolved file names (`latex-babel-with-lookup-cache`). Entries are keyed by modification time and size, or by a buffer's edit counter, so a file that changes is read again. On a test document of 31 files and 1,200 blocks, running one chapter went from 1.9 to 0.76 seconds and tangling the whole document from 1.75 to 0.72 seconds.
 - Less hidden state: weaving passes its warnings and the list of project files as return values and arguments instead of through variables, the unused `latex-babel--no-shebang` is gone, and the remaining context variables are listed in one "Dynamic context" section of latex-babel-project.el.
+- The package byte-compiles again on Emacs 30 and later. `define-polymode` in latex-babel-polymode.el expands into a call to the obsolete `easy-mmode-define-keymap`, and that warning stopped `make compile`, which treats warnings as errors. The warning is now silenced around that one form. This failure made every CI run on Emacs 30.2, 31.1 and snapshot fail.
 
 ## 0.9.0 (2026-12-14)
 

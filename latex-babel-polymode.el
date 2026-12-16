@@ -55,10 +55,15 @@
   :tail-mode 'host)
 
 ;;;###autoload (autoload 'poly-latex-babel-mode "latex-babel-polymode" nil t)
-(define-polymode poly-latex-babel-mode
-  :hostmode 'poly-latex-babel-hostmode
-  :innermodes '(poly-latex-babel-minted-innermode
-                poly-latex-babel-lstlisting-innermode))
+;; `define-polymode' expands into a call to `easy-mmode-define-keymap',
+;; which Emacs 29.1 made obsolete.  From Emacs 30 on, that warning
+;; stops "make compile", which treats warnings as errors.  The call is
+;; inside polymode, not in this file, so only the warning is silenced.
+(with-suppressed-warnings ((obsolete easy-mmode-define-keymap))
+  (define-polymode poly-latex-babel-mode
+    :hostmode 'poly-latex-babel-hostmode
+    :innermodes '(poly-latex-babel-minted-innermode
+                  poly-latex-babel-lstlisting-innermode)))
 
 (provide 'latex-babel-polymode)
 ;;; latex-babel-polymode.el ends here

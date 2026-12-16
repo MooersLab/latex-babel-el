@@ -4,7 +4,9 @@
 
 ;;; Commentary:
 
-;; Phase 2 tests for tables, lists, raw LaTeX, files and figures.
+;; Tests for latex-babel-results.el: tables, lists, raw LaTeX, files
+;; and figures, :wrap, :results append and prepend, :results drawer
+;; and :file-desc.
 
 ;;; Code:
 
@@ -131,6 +133,141 @@
       "\\begin{minted}{python}\nreturn [[1, 2], [3, 4]]-!-\n\\end{minted}\n"
     (latex-babel-execute-src-block)
     (should (string-match-p "1 & 2 \\\\\\\\\n3 & 4 \\\\\\\\" (buffer-string)))))
+
+;;; :wrap
+
+(ert-deftest latex-babel-test-wrap-spec ()
+  ":wrap gives an environment and an optional argument."
+  (should (equal (latex-babel-wrap-spec '((:wrap))) (cons "lbresults" nil)))
+  (should (equal (latex-babel-wrap-spec '((:wrap . "center"))) (cons "center" nil)))
+  (should (equal (latex-babel-wrap-spec '((:wrap . "minted python")))
+                 (cons "minted" "python")))
+  (should (equal (latex-babel-wrap-spec '((:wrap . "minted[frame=single]{python}")))
+                 (cons "minted" "[frame=single]{python}")))
+  (should-not (latex-babel-wrap-spec '((:results . "output")))))
+
+(ert-deftest latex-babel-test-wrap-text-result ()
+  ":wrap ENV ARG puts text results in that environment, and a rerun replaces them."
+  (latex-babel-test-with-buffer
+      "%#+header: :results output :wrap minted python\n\\begin{minted}{elisp}\n(princ \"x = 1\")-!-\n\\end{minted}\nAfter.\n"
+    (latex-babel-execute-src-block)
+    (latex-babel-execute-src-block)
+    (should (string-suffix-p
+             "\\end{minted}\n%#+RESULTS:\n\\begin{minted}{python}\nx = 1\n\\end{minted}\nAfter.\n"
+             (buffer-string)))
+    ;; The wrapped results are not taken for a second source block.
+    (should (= 1 (length (latex-babel-map-src-blocks #'identity))))))
+
+(ert-deftest latex-babel-test-wrap-bare-and-options ()
+  "A bare :wrap uses the results environment, and [ ] options are kept."
+  (latex-babel-test-with-buffer
+      "%#+header: :wrap\n\\begin{minted}{elisp}\n\"hi\"-!-\n\\end{minted}\n"
+    (latex-babel-execute-src-block)
+    (should (string-suffix-p "%#+RESULTS:\n\\begin{lbresults}\nhi\n\\end{lbresults}\n"
+                             (buffer-string))))
+  (latex-babel-test-with-buffer
+      "%#+header: :wrap Verbatim[frame=single]\n\\begin{minted}{elisp}\n\"hi\"-!-\n\\end{minted}\n"
+    (latex-babel-execute-src-block)
+    (should (string-suffix-p "%#+RESULTS:\n\\begin{Verbatim}[frame=single]\nhi\n\\end{Verbatim}\n"
+                             (buffer-string)))))
+
+(ert-deftest latex-babel-test-wrap-table ()
+  ":wrap around a table keeps the tabular inside the environment."
+  (latex-babel-test-with-buffer
+      "%#+header: :wrap center\n\\begin{minted}{elisp}\n'((1 2) (3 4))-!-\n\\end{minted}\nAfter.\n"
+    (latex-babel-execute-src-block)
+    (latex-babel-execute-src-block)
+    (should (string-suffix-p
+             "%#+RESULTS:\n\\begin{center}\n\\begin{tabular}{rr}\n\\toprule\n1 & 2 \\\\\n3 & 4 \\\\\n\\bottomrule\n\\end{tabular}\n\\end{center}\nAfter.\n"
+             (buffer-string)))))
+
+;;; :results append and prepend
+
+(ert-deftest latex-babel-test-append-text ()
+  ":results append adds lines inside the same results environment."
+  (latex-babel-test-with-buffer
+      "%#+header: :results output append\n\\begin{minted}{elisp}\n(princ \"run\")-!-\n\\end{minted}\nAfter.\n"
+    (latex-babel-execute-src-block)
+    (latex-babel-execute-src-block)
+    (latex-babel-execute-src-block)
+    (should (string-suffix-p
+             "%#+RESULTS:\n\\begin{lbresults}\nrun\nrun\nrun\n\\end{lbresults}\nAfter.\n"
+             (buffer-string)))))
+
+(ert-deftest latex-babel-test-prepend-order ()
+  ":results prepend puts the newest results first."
+  (latex-babel-test-with-buffer
+      "%#+header: :results output prepend\n\\begin{minted}{elisp}\n(princ (number-to-string (setq lb-test-n (1+ lb-test-n))))-!-\n\\end{minted}\n"
+    (defvar lb-test-n)
+    (let ((lb-test-n 0))
+      (latex-babel-execute-src-block)
+      (latex-babel-execute-src-block)
+      (latex-babel-execute-src-block))
+    (should (string-suffix-p "\\begin{lbresults}\n3\n2\n1\n\\end{lbresults}\n"
+                             (buffer-string)))))
+
+(ert-deftest latex-babel-test-append-table-rows ()
+  "Appending a table with the same columns adds its rows to the old table."
+  (latex-babel-test-with-buffer
+      "%#+header: :results table append\n\\begin{minted}{elisp}\n'((\"a\" \"b\") hline (1 2))-!-\n\\end{minted}\n"
+    (latex-babel-execute-src-block)
+    (latex-babel-execute-src-block)
+    (should (string-suffix-p
+             "%#+RESULTS:\n\\begin{tabular}{rr}\n\\toprule\na & b \\\\\n\\midrule\n1 & 2 \\\\\n1 & 2 \\\\\n\\bottomrule\n\\end{tabular}\n"
+             (buffer-string)))
+    ;; The joined results still read back as one table.
+    (goto-char (point-max))
+    (search-backward "\\begin{tabular}")
+    (should (equal (latex-babel-read-results-at-point)
+                   '(("a" "b") hline (1 2) (1 2))))))
+
+(ert-deftest latex-babel-test-merge-results-mixed ()
+  "Results of different kinds are joined between raw fences."
+  (should (equal (latex-babel-merge-results
+                  "\\includegraphics{a.png}" "\\begin{lbresults}\nx\n\\end{lbresults}" 'append)
+                 "%#+begin_raw_results\n\\includegraphics{a.png}\n\\begin{lbresults}\nx\n\\end{lbresults}\n%#+end_raw_results"))
+  ;; A third result joins the same fences instead of nesting new ones.
+  (should (equal (latex-babel-merge-results
+                  "%#+begin_raw_results\nA\nB\n%#+end_raw_results" "\\input{c}" 'prepend)
+                 "%#+begin_raw_results\n\\input{c}\nA\nB\n%#+end_raw_results"))
+  ;; Tables with other columns are not mixed into one tabular.
+  (should (string-prefix-p "%#+begin_raw_results\n\\begin{tabular}{r}"
+                           (latex-babel-merge-results
+                            "\\begin{tabular}{r}\n\\toprule\n1 \\\\\n\\bottomrule\n\\end{tabular}"
+                            "\\begin{tabular}{rr}\n\\toprule\n1 & 2 \\\\\n\\bottomrule\n\\end{tabular}"
+                            'append))))
+
+(ert-deftest latex-babel-test-append-then-replace ()
+  "Joined results are one region, so a plain run replaces all of them."
+  (latex-babel-test-with-buffer
+      "%#+header: :results output append\n\\begin{minted}{elisp}\n(princ \"a\")-!-\n\\end{minted}\nAfter.\n"
+    (latex-babel-execute-src-block)
+    (latex-babel-execute-src-block)
+    (goto-char (point-min))
+    (search-forward "append")
+    (replace-match "replace")
+    (latex-babel-execute-src-block)
+    (should (string-suffix-p "%#+RESULTS:\n\\begin{lbresults}\na\n\\end{lbresults}\nAfter.\n"
+                             (buffer-string)))))
+
+;;; :results drawer and :file-desc
+
+(ert-deftest latex-babel-test-results-drawer ()
+  ":results drawer writes the text between raw fences, like raw."
+  (latex-babel-test-with-buffer
+      "%#+header: :results drawer\n\\begin{minted}{elisp}\n\"\\\\emph{hi}\"-!-\n\\end{minted}\n"
+    (latex-babel-execute-src-block)
+    (should (string-suffix-p
+             "%#+RESULTS:\n%#+begin_raw_results\n\\emph{hi}\n%#+end_raw_results\n"
+             (buffer-string)))))
+
+(ert-deftest latex-babel-test-file-desc-caption ()
+  ":file-desc becomes the caption unless :caption is given."
+  (should (equal (latex-babel-format-file "a.png" '((:file-desc . "A plot")))
+                 "\\begin{figure}[htbp]\n\\centering\n\\includegraphics{a.png}\n\\caption{A plot}\n\\end{figure}"))
+  (should (string-match-p "caption{Own}"
+                          (latex-babel-format-file
+                           "a.png" '((:file-desc . "A plot") (:caption . "Own"))))))
 
 (provide 'latex-babel-results-test)
 ;;; latex-babel-results-test.el ends here

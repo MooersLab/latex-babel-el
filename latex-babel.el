@@ -62,6 +62,7 @@
 (require 'latex-babel-cache)
 (require 'latex-babel-noweb)
 (require 'latex-babel-exec)
+(require 'latex-babel-session)
 (require 'latex-babel-tangle)
 (require 'latex-babel-weave)
 (require 'latex-babel-inline)

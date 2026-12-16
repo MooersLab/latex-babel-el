@@ -443,5 +443,55 @@ Return the list of values that FN returned."
             (forward-line 1)))))
     (nreverse values)))
 
+;;; Sections
+
+(defconst latex-babel-section-levels
+  '("part" "chapter" "section" "subsection" "subsubsection" "paragraph" "subparagraph")
+  "LaTeX sectioning commands, from the highest level to the lowest.")
+
+(defun latex-babel--section-regexp ()
+  "Return a regexp for a sectioning command at the start of a line.
+Group 1 is the command name without the backslash."
+  (concat "^[ \t]*\\\\" (regexp-opt latex-babel-section-levels t) "\\*?[ \t]*[[{]"))
+
+(defun latex-babel-section-bounds ()
+  "Return (BEG . END) of the section that point is in.
+The section starts at the nearest sectioning command at or above
+point and ends at the next command of the same or a higher level,
+at \\end{document}, or at the end of the buffer, so a \\section
+includes its \\subsection parts, as an Org subtree includes its
+children.  Before the first sectioning command, the section is the
+text from the start of the buffer to that command."
+  (save-excursion
+    (save-match-data
+      (let ((re (latex-babel--section-regexp))
+            (case-fold-search nil))
+        (end-of-line)
+        (if (not (re-search-backward re nil t))
+            (cons (point-min)
+                  (progn (goto-char (point-min))
+                         (if (re-search-forward re nil t)
+                             (line-beginning-position)
+                           (latex-babel--document-end))))
+          (let* ((beg (line-beginning-position))
+                 (level (cl-position (match-string 1) latex-babel-section-levels
+                                     :test #'equal))
+                 (end nil))
+            (forward-line 1)
+            (while (and (not end) (re-search-forward re nil t))
+              (when (<= (cl-position (match-string 1) latex-babel-section-levels
+                                     :test #'equal)
+                        level)
+                (setq end (line-beginning-position))))
+            (cons beg (min (or end (point-max))
+                           (progn (goto-char beg) (latex-babel--document-end))))))))))
+
+(defun latex-babel--document-end ()
+  "Return the start of the \\end{document} line after point, or the buffer end."
+  (save-excursion
+    (if (re-search-forward "^[ \t]*\\\\end{document}" nil t)
+        (line-beginning-position)
+      (point-max))))
+
 (provide 'latex-babel-parse)
 ;;; latex-babel-parse.el ends here

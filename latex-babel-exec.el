@@ -14,6 +14,10 @@
 ;; the parameter list that org-babel expects, asks the user before
 ;; running code, calls `org-babel-execute:LANG', and writes the answer
 ;; below the block in LaTeX syntax.
+;;
+;; Session commands live in latex-babel-session.el, the parsing of
+;; sections in latex-babel-parse.el, and the commands that move
+;; between blocks in latex-babel-tools.el.
 
 ;;; Code:
 
@@ -45,12 +49,20 @@ when the user must be asked."
                  (function :tag "Decide with a function"))
   :group 'latex-babel)
 
+(defcustom latex-babel-org-buffer-languages "\\`jupyter\\(?:-\\|\\'\\)"
+  "Regexp for languages whose blocks run inside a temporary Org buffer.
+Some backends, such as emacs-jupyter's jupyter and jupyter-LANG,
+work only in an Org buffer and return their results as Org text.
+latex-babel copies such a block into a hidden Org buffer, runs it
+there synchronously with :async no, and writes the Org text it gets
+back into a minted org block (see `latex-babel-org-results-environment')."
+  :type 'regexp
+  :group 'latex-babel)
+
 (defvar org-babel-current-src-block-location)
 (defvar *this*)
-(defvar org-babel-prompt-command)
-(defvar org-babel-shell-set-prompt-commands)
 
-(defconst latex-babel--shell-names
+(defconst latex-babel-shell-names
   '("sh" "bash" "zsh" "fish" "dash" "ksh" "csh" "ash" "mksh" "posh" "shell")
   "Languages that ob-shell runs.")
 
@@ -63,7 +75,7 @@ user error when no backend exists."
   (let ((fn (intern (concat "org-babel-execute:" lang))))
     (unless (fboundp fn)
       (or (require (intern (concat "ob-" lang)) nil t)
-          (and (member lang latex-babel--shell-names)
+          (and (member lang latex-babel-shell-names)
                (require 'ob-shell nil t))))
     (unless (fboundp fn)
       (user-error "No org-babel backend for %s.  Is ob-%s installed?" lang lang))
@@ -93,7 +105,7 @@ returns, so that ob-core helpers can read it."
 
 ;;; Safety
 
-(defun latex-babel--check-eval (block params)
+(defun latex-babel-check-eval (block params)
   "Signal a user error unless BLOCK with PARAMS may run now."
   (let ((eval-arg (cdr (assq :eval params)))
         (lang (latex-babel-block-lang block))
@@ -112,16 +124,6 @@ returns, so that ob-core helpers can read it."
         (user-error "Evaluation cancelled")))))
 
 ;;; Running
-
-(defcustom latex-babel-org-buffer-languages "\\`jupyter\\(?:-\\|\\'\\)"
-  "Regexp for languages whose blocks run inside a temporary Org buffer.
-Some backends, such as emacs-jupyter's jupyter and jupyter-LANG,
-work only in an Org buffer and return their results as Org text.
-latex-babel copies such a block into a hidden Org buffer, runs it
-there synchronously with :async no, and writes the Org text it gets
-back into a minted org block (see `latex-babel-org-results-environment')."
-  :type 'regexp
-  :group 'latex-babel)
 
 (defun latex-babel-org-buffer-language-p (lang)
   "Return non-nil when blocks in LANG run inside a temporary Org buffer."
@@ -190,7 +192,7 @@ hung up, the result is finished by a second block."
       (let ((*this* result))
         (latex-babel-resolve-ref post)))))
 
-(defun latex-babel--run-directory (params)
+(defun latex-babel-run-directory (params)
   "Return the folder in which to run a block with PARAMS.
 That is the document's folder, or the :dir folder relative to it."
   (let ((dir (cdr (assq :dir params)))
@@ -206,7 +208,7 @@ Handle :dir, the vector and table wrapping of single values, and
   (let* ((lang (or (latex-babel-block-lang block)
                    (user-error "Cannot tell the language; add %%#+header: :lang LANG")))
          (fn (latex-babel-executor lang))
-         (default-directory (latex-babel--run-directory params))
+         (default-directory (latex-babel-run-directory params))
          (org-babel-current-src-block-location
           (and (latex-babel-block-begin block)
                (copy-marker (latex-babel-block-begin block)))))
@@ -267,7 +269,7 @@ latex-babel-project.el.")
   "Return the directory that file results are relative to."
   (or latex-babel--document-directory default-directory))
 
-(defun latex-babel--prepare-params (block extra-params)
+(defun latex-babel-prepare-params (block extra-params)
   "Return processed parameters for BLOCK with EXTRA-PARAMS.
 Turn a :file extension into a file name as Org does.  For a language
 in `latex-babel-org-buffer-languages', mark the results as Org text."
@@ -310,10 +312,10 @@ the way every sample in a lab goes through the same intake log:
    source block, or the CALL line for a call; RESULTS-BUFFER is the
    buffer it is in, by default the current one.  Without a
    RESULTS-BLOCK there is no cache.
-4. Check :eval and ask for confirmation, see `latex-babel--check-eval'.
+4. Check :eval and ask for confirmation, see `latex-babel-check-eval'.
 5. Call RUNNER with the block, the parameters and the hash, and keep
    what it returns as the value."
-  (let ((params (latex-babel--prepare-params block extra-params)))
+  (let ((params (latex-babel-prepare-params block extra-params)))
     (unless (and context (not (latex-babel-eval-allowed-p params context)))
       (let* ((hash (and results-block
                         (latex-babel-cache-p params)
@@ -326,7 +328,7 @@ the way every sample in a lab goes through the same intake log:
         (if hit
             (latex-babel-outcome--create :value (cdr hit) :params params
                                          :hash hash :cached t)
-          (latex-babel--check-eval block params)
+          (latex-babel-check-eval block params)
           (latex-babel-outcome--create :value (funcall runner block params hash)
                                        :params params :hash hash))))))
 
@@ -446,7 +448,7 @@ results back.  HASH is the cache hash for the %#+RESULTS line, or nil."
          (buf (current-buffer))
          (marker (copy-marker (latex-babel-block-begin block)))
          (docdir latex-babel--document-directory)
-         (rundir (latex-babel--run-directory params))
+         (rundir (latex-babel-run-directory params))
          (lang (latex-babel-block-lang block))
          (body (latex-babel-block-expanded-body block params :eval)))
     (latex-babel-executor lang)
@@ -608,81 +610,6 @@ start between them."
        (message "latex-babel: ran %d inline calls" count))
      count)))
 
-;;; Sessions
-
-(defun latex-babel--session-params (block)
-  "Return the processed parameters of BLOCK, checking that it has a session."
-  (let* ((params (latex-babel--prepare-params block nil))
-         (session (cdr (assq :session params))))
-    (when (or (null session) (equal session "none"))
-      (user-error "This block does not use a session; add :session NAME"))
-    params))
-
-(defun latex-babel--initiate-session (lang params &optional prep)
-  "Start or find the session for LANG described by PARAMS.
-With PREP, first load the :var values into the session.  Return the
-session buffer.  Shell languages share ob-shell's session function."
-  (let* ((session (cdr (assq :session params)))
-         ;; The same folder that a block run uses, so a session starts
-         ;; there whichever command starts it.
-         (default-directory (latex-babel--run-directory params))
-         (init (intern (format "org-babel-%s-initiate-session" lang)))
-         (shell-p (and (not (fboundp init))
-                       (member lang latex-babel--shell-names)))
-         (init (if shell-p 'org-babel-sh-initiate-session init))
-         (prep-cmd (intern (concat "org-babel-prep-session:" lang))))
-    (unless (fboundp init)
-      (user-error "The %s backend has no session support" lang))
-    (when prep
-      (unless (fboundp prep-cmd)
-        (user-error "The %s backend cannot load variables into a session" lang))
-      (funcall prep-cmd session params))
-    (if (not shell-p)
-        (funcall init session params)
-      ;; ob-shell sets these two variables inside org-babel-execute:LANG,
-      ;; so they must be set here too when a session starts on its own.
-      (let ((shell-file-name (if (equal lang "shell") shell-file-name lang))
-            (org-babel-prompt-command
-             (and (boundp 'org-babel-shell-set-prompt-commands)
-                  (or (cdr (assoc lang org-babel-shell-set-prompt-commands))
-                      (alist-get t org-babel-shell-set-prompt-commands)))))
-        (funcall init session params)))))
-
-;;;###autoload
-(defun latex-babel-switch-to-session (&optional prep)
-  "Show the session buffer of the source block at point.
-Start the session when it is not running.  With PREP, or a prefix
-argument, first load the block's :var values into the session."
-  (interactive "P")
-  (let* ((block (latex-babel-block-at-point-or-error))
-         (lang (latex-babel-block-lang block))
-         (_ (latex-babel-executor lang))
-         (params (latex-babel--session-params block))
-         (buf (latex-babel--initiate-session lang params prep)))
-    (unless (buffer-live-p (and buf (get-buffer buf)))
-      (user-error "The %s backend did not return a session buffer" lang))
-    (pop-to-buffer buf)))
-
-;;;###autoload
-(defun latex-babel-load-in-session ()
-  "Send the body of the source block at point to its session.
-The code runs in the session buffer and no results are inserted."
-  (interactive)
-  (latex-babel-with-lookup-cache
-   (let* ((block (latex-babel-block-at-point-or-error))
-          (lang (latex-babel-block-lang block))
-          (_ (latex-babel-executor lang))
-          (params (latex-babel--session-params block))
-          (cmd (intern (concat "org-babel-load-session:" lang))))
-     (unless (fboundp cmd)
-       (user-error "The %s backend cannot load code into a session" lang))
-     (latex-babel--check-eval block params)
-     (let ((buf (funcall cmd (cdr (assq :session params))
-                         (latex-babel-block-expanded-body block params :eval)
-                         params)))
-       (when (and buf (get-buffer buf))
-         (display-buffer buf))))))
-
 (defun latex-babel--in-range-p (pos beg end)
   "Return non-nil when POS lies in [BEG, END); a nil limit is open."
   (and (or (null beg) (>= pos beg))
@@ -742,55 +669,7 @@ skipped, whether the value is set on them or in a %#+PROPERTY line."
    (message "latex-babel: ran %d blocks and inline calls"
             (latex-babel-execute-range nil nil))))
 
-;;; Sections
-
-(defconst latex-babel-section-levels
-  '("part" "chapter" "section" "subsection" "subsubsection" "paragraph" "subparagraph")
-  "LaTeX sectioning commands, from the highest level to the lowest.")
-
-(defun latex-babel--section-regexp ()
-  "Return a regexp for a sectioning command at the start of a line.
-Group 1 is the command name without the backslash."
-  (concat "^[ \t]*\\\\" (regexp-opt latex-babel-section-levels t) "\\*?[ \t]*[[{]"))
-
-(defun latex-babel-section-bounds ()
-  "Return (BEG . END) of the section that point is in.
-The section starts at the nearest sectioning command at or above
-point and ends at the next command of the same or a higher level,
-at \\end{document}, or at the end of the buffer, so a \\section
-includes its \\subsection parts, as an Org subtree includes its
-children.  Before the first sectioning command, the section is the
-text from the start of the buffer to that command."
-  (save-excursion
-    (save-match-data
-      (let ((re (latex-babel--section-regexp))
-            (case-fold-search nil))
-        (end-of-line)
-        (if (not (re-search-backward re nil t))
-            (cons (point-min)
-                  (progn (goto-char (point-min))
-                         (if (re-search-forward re nil t)
-                             (line-beginning-position)
-                           (latex-babel--document-end))))
-          (let* ((beg (line-beginning-position))
-                 (level (cl-position (match-string 1) latex-babel-section-levels
-                                     :test #'equal))
-                 (end nil))
-            (forward-line 1)
-            (while (and (not end) (re-search-forward re nil t))
-              (when (<= (cl-position (match-string 1) latex-babel-section-levels
-                                     :test #'equal)
-                        level)
-                (setq end (line-beginning-position))))
-            (cons beg (min (or end (point-max))
-                           (progn (goto-char beg) (latex-babel--document-end))))))))))
-
-(defun latex-babel--document-end ()
-  "Return the start of the \\end{document} line after point, or the buffer end."
-  (save-excursion
-    (if (re-search-forward "^[ \t]*\\\\end{document}" nil t)
-        (line-beginning-position)
-      (point-max))))
+;;; Running a section
 
 ;;;###autoload
 (defun latex-babel-execute-section ()
@@ -855,26 +734,6 @@ are left with their new results unsaved, for you to review."
          (region (latex-babel-result-region block)))
     (when region
       (delete-region (latex-babel-block-end block) (cdr region)))))
-
-;;;###autoload
-(defun latex-babel-next-src-block (&optional n)
-  "Move point to the start of the Nth next source block."
-  (interactive "p")
-  (let ((case-fold-search nil))
-    (end-of-line)
-    (unless (re-search-forward (latex-babel-begin-regexp) nil t (or n 1))
-      (beginning-of-line)
-      (user-error "No further source blocks"))
-    (beginning-of-line)))
-
-;;;###autoload
-(defun latex-babel-previous-src-block (&optional n)
-  "Move point to the start of the Nth previous source block."
-  (interactive "p")
-  (let ((case-fold-search nil))
-    (beginning-of-line)
-    (unless (re-search-backward (latex-babel-begin-regexp) nil t (or n 1))
-      (user-error "No earlier source blocks"))))
 
 (provide 'latex-babel-exec)
 ;;; latex-babel-exec.el ends here

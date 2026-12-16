@@ -4,8 +4,9 @@
 
 ;;; Commentary:
 
-;; Phase 2 tests for :var lookups, tabular parsing and file-wide
-;; %#+PROPERTY: header-args lines.
+;; Tests for :var lookups, tabular parsing, file-wide %#+PROPERTY:
+;; header-args lines, and :post, which resolves its reference through
+;; the same machinery.
 
 ;;; Code:
 
@@ -107,6 +108,55 @@ With :colnames no the header is kept as data and the rule is dropped, as in Org.
     (latex-babel-execute-buffer)
     (should (= 2 (how-many "RESULTS" (point-min) (point-max))))
     (should (string-match-p "lbresults}\n4\n" (buffer-string)))))
+
+;;; :post
+
+(ert-deftest latex-babel-test-post-named-argument ()
+  ":post runs another block with *this* bound to the result."
+  (latex-babel-test-with-buffer
+      (concat latex-babel-test--square
+              "%#+header: :post square(x=*this*)\n\\begin{minted}{elisp}\n(+ 1 2)-!-\n\\end{minted}\n")
+    (should (equal (latex-babel-execute-src-block) 9))
+    (should (string-suffix-p "%#+RESULTS:\n\\begin{lbresults}\n9\n\\end{lbresults}\n"
+                             (buffer-string)))))
+
+(ert-deftest latex-babel-test-post-positional-and-extra-args ()
+  ":post fills arguments by position and takes extra named ones."
+  (latex-babel-test-with-buffer
+      (concat "%#+name: fmt\n%#+header: :var v=0 :var unit=\"\"\n\\begin{minted}{elisp}\n(format \"%s %s\" v unit)\n\\end{minted}\n"
+              "%#+header: :post fmt(*this*, unit=\"cm\")\n\\begin{minted}{elisp}\n(* 2 21)-!-\n\\end{minted}\n")
+    (should (equal (latex-babel-execute-src-block) "42 cm"))))
+
+(ert-deftest latex-babel-test-post-errors ()
+  "*this* outside :post, an unknown :post block and a :post cycle are errors."
+  (latex-babel-test-with-buffer
+      "%#+header: :var x=*this*\n\\begin{minted}{elisp}\nx-!-\n\\end{minted}\n"
+    (should-error (latex-babel-execute-src-block) :type 'user-error))
+  (latex-babel-test-with-buffer
+      "%#+header: :post nosuch(x=*this*)\n\\begin{minted}{elisp}\n1-!-\n\\end{minted}\n"
+    (should-error (latex-babel-execute-src-block) :type 'user-error))
+  (latex-babel-test-with-buffer
+      "%#+name: loop\n%#+header: :var x=1 :post loop(x=*this*)\n\\begin{minted}{elisp}\nx-!-\n\\end{minted}\n"
+    (should-error (latex-babel-execute-src-block) :type 'user-error)))
+
+;; The example in the README, with a Python block.
+
+(ert-deftest latex-babel-test-post-python-readme ()
+  "The README's :post example rounds a Python result with an Emacs Lisp block."
+  (skip-unless (latex-babel-test--python-p))
+  (latex-babel-test-with-buffer
+      (concat "%#+name: round-to\n%#+header: :var x=0 :var digits=2\n\\begin{minted}{elisp}\n(/ (round (* x (expt 10 digits))) (float (expt 10 digits)))\n\\end{minted}\n\n"
+              "%#+header: :post round-to(x=*this*, digits=1)\n\\begin{minted}{python}\nreturn 22 / 7-!-\n\\end{minted}\n")
+    (latex-babel-execute-src-block)
+    (should (string-suffix-p "%#+RESULTS:\n\\begin{lbresults}\n3.1\n\\end{lbresults}\n"
+                             (buffer-string)))))
+
+(ert-deftest latex-babel-test-post-elisp-reads-this ()
+  "An Emacs Lisp :post block can read *this* directly."
+  (latex-babel-test-with-buffer
+      (concat "%#+name: shout\n\\begin{minted}{elisp}\n(upcase *this*)\n\\end{minted}\n"
+              "%#+header: :post shout()\n\\begin{minted}{elisp}\n\"quiet\"-!-\n\\end{minted}\n")
+    (should (equal (latex-babel-execute-src-block) "QUIET"))))
 
 (provide 'latex-babel-ref-test)
 ;;; latex-babel-ref-test.el ends here

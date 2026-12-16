@@ -70,6 +70,26 @@ strings; nil means that any value is allowed."
 
 ;;; Navigation
 
+;;;###autoload
+(defun latex-babel-next-src-block (&optional n)
+  "Move point to the start of the Nth next source block."
+  (interactive "p")
+  (let ((case-fold-search nil))
+    (end-of-line)
+    (unless (re-search-forward (latex-babel-begin-regexp) nil t (or n 1))
+      (beginning-of-line)
+      (user-error "No further source blocks"))
+    (beginning-of-line)))
+
+;;;###autoload
+(defun latex-babel-previous-src-block (&optional n)
+  "Move point to the start of the Nth previous source block."
+  (interactive "p")
+  (let ((case-fold-search nil))
+    (beginning-of-line)
+    (unless (re-search-backward (latex-babel-begin-regexp) nil t (or n 1))
+      (user-error "No earlier source blocks"))))
+
 (defun latex-babel--named-blocks-here ()
   "Return (NAME . POSITION) for each named block in the current buffer."
   (delq nil (latex-babel-map-src-blocks

@@ -4,28 +4,14 @@
 
 ;;; Commentary:
 
-;; Phase 4 tests: noweb expansion, :noweb-ref, tangling to files, link
-;; comments and detangling.  Tangling tests work in a temporary folder.
+;; Tests for noweb expansion, :noweb-ref, tangling to files, link
+;; comments, :comments org, jumping from tangled code back to the
+;; document, and detangling.  Tangling tests work in a temporary folder.
 
 ;;; Code:
 
 (require 'ert)
 (require 'latex-babel-test)
-
-(defmacro latex-babel-test-in-temp-dir (&rest body)
-  "Run BODY with `default-directory' set to a new temporary folder."
-  (declare (indent 0) (debug t))
-  (let ((dir (make-symbol "dir")))
-    `(let* ((,dir (file-name-as-directory (make-temp-file "lb-tangle" t)))
-            (default-directory ,dir))
-       (unwind-protect (progn ,@body)
-         (delete-directory ,dir t)))))
-
-(defun latex-babel-test--file-string (file)
-  "Return the contents of FILE."
-  (with-temp-buffer
-    (insert-file-contents file)
-    (buffer-string)))
 
 ;;; Noweb
 
@@ -197,6 +183,63 @@
         (when (get-file-buffer (expand-file-name "b.tex"))
           (kill-buffer (get-file-buffer (expand-file-name "b.tex")))))
       (should (= (length files) 1)))))
+
+;;; :comments org and jumping back to the document
+
+(ert-deftest latex-babel-test-block-prose ()
+  "The prose of a block is the paragraph right above it."
+  (latex-babel-test-with-buffer
+      (concat "Old paragraph.\n\n"
+              "We fit a line\n% a private note\nto the data.\n\n"
+              "%#+header: :tangle fit.py\n\\begin{minted}{python}\nfit()-!-\n\\end{minted}\n")
+    (should (equal (latex-babel-block-prose (latex-babel-block-at-point))
+                   "We fit a line\nto the data.")))
+  (latex-babel-test-with-buffer
+      "\\begin{minted}{elisp}\n1\n\\end{minted}\n\\begin{minted}{elisp}\n2-!-\n\\end{minted}\n"
+    (should-not (latex-babel-block-prose (latex-babel-block-at-point)))))
+
+(ert-deftest latex-babel-test-tangle-comments-org ()
+  ":comments org copies the prose above a block into the tangled file."
+  (latex-babel-test-in-temp-dir
+    (latex-babel-test-with-buffer
+        (concat "We print a greeting.\n\n"
+                "%#+header: :tangle hi.py :comments org\n\\begin{minted}{python}\nprint(\"hi\")\n\\end{minted}\n"
+                "Then a farewell.\n"
+                "%#+header: :tangle hi.py :comments both\n\\begin{minted}{python}\nprint(\"bye\")\n\\end{minted}\n")
+      (setq default-directory (file-name-as-directory (expand-file-name ".")))
+      (latex-babel-tangle)
+      (let ((text (latex-babel-test--file-string "hi.py")))
+        (should (string-prefix-p "# We print a greeting.\nprint(\"hi\")\n" text))
+        (should (string-match-p "# Then a farewell.\n# \\[latex-babel\\] begin: .* :: #2\nprint(\"bye\")\n" text))))))
+
+(ert-deftest latex-babel-test-tangle-jump-to-source ()
+  "From a line of tangled code, the jump lands on the same line in the document."
+  (latex-babel-test-in-temp-dir
+    (let ((doc (expand-file-name "doc.tex")))
+      (with-temp-file doc
+        (insert "%#+PROPERTY: header-args:python :tangle code.py :comments link\n"
+                "%#+name: first\n\\begin{minted}{python}\nx = 1\ny = 2\n\\end{minted}\n\n"
+                "\\begin{minted}{python}\nprint(x)\nprint(y)\n\\end{minted}\n"))
+      (let ((doc-buf (latex-babel-find-file-plain doc)))
+        (unwind-protect
+            (progn
+              (with-current-buffer doc-buf (latex-babel-tangle))
+              (with-current-buffer (find-file-noselect (expand-file-name "code.py"))
+                (unwind-protect
+                    (progn
+                      (goto-char (point-min))
+                      (search-forward "print(y)")
+                      (backward-char 2)
+                      (latex-babel-tangle-jump-to-source)
+                      (should (eq (current-buffer) doc-buf))
+                      (should (looking-at "y)$"))
+                      (should (equal (thing-at-point 'line t) "print(y)\n")))
+                  (kill-buffer (get-file-buffer (expand-file-name "code.py")))))
+              (with-current-buffer (find-file-noselect (expand-file-name "code.py"))
+                (goto-char (point-min))
+                (should-error (latex-babel-tangle-jump-to-source) :type 'user-error)
+                (kill-buffer)))
+          (kill-buffer doc-buf))))))
 
 (provide 'latex-babel-noweb-tangle-test)
 ;;; latex-babel-noweb-tangle-test.el ends here

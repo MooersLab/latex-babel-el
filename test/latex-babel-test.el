@@ -7,6 +7,9 @@
 ;; Run with "make test" from the repository root.  Each test builds a
 ;; small LaTeX buffer, puts point somewhere, and checks what latex-babel
 ;; does.  Tests that need Python are skipped when python3 is missing.
+;;
+;; This file also holds the helpers that the other test files share,
+;; and the tests for running blocks, :file-mode and sections.
 
 ;;; Code:
 
@@ -32,6 +35,28 @@ buffer when there is no marker.  Confirmation prompts are off."
        (goto-char (point-min)))
      (let ((latex-babel-confirm-evaluate nil))
        ,@body)))
+
+(defmacro latex-babel-test-in-temp-dir (&rest body)
+  "Run BODY with `default-directory' set to a new temporary folder."
+  (declare (indent 0) (debug t))
+  (let ((dir (make-symbol "dir")))
+    `(let* ((,dir (file-name-as-directory (make-temp-file "lb-tangle" t)))
+            (default-directory ,dir))
+       (unwind-protect (progn ,@body)
+         (delete-directory ,dir t)))))
+
+(defun latex-babel-test--file-string (file)
+  "Return the contents of FILE."
+  (with-temp-buffer
+    (insert-file-contents file)
+    (buffer-string)))
+
+(defconst latex-babel-test--square
+  "%#+name: square\n%#+header: :var x=2\n\\begin{minted}{elisp}\n(* x x)\n\\end{minted}\n"
+  "A named block that squares its argument x.")
+
+(defvar latex-babel-test--counter 0
+  "A counter that test blocks raise, to tell runs apart.")
 
 (defun latex-babel-test--python-p ()
   "Return non-nil when a Python interpreter is available."
@@ -395,6 +420,61 @@ every line shares, so putting the same code back changes nothing."
           (latex-babel-edit-exit))
         (with-current-buffer doc
           (should (equal (buffer-string) before)))))))
+
+;;; :file-mode
+
+(ert-deftest latex-babel-test-file-mode-value ()
+  ":file-mode accepts integers and octal strings."
+  (should (= (latex-babel-file-mode-value #o640) #o640))
+  (should (= (latex-babel-file-mode-value 755) #o755))
+  (should (= (latex-babel-file-mode-value "o600") #o600))
+  (should (= (latex-babel-file-mode-value "#o644") #o644))
+  (should-not (latex-babel-file-mode-value nil))
+  (should-error (latex-babel-file-mode-value "rwx") :type 'user-error))
+
+(ert-deftest latex-babel-test-file-mode-applied ()
+  "A :file result gets the permissions that :file-mode gives."
+  (latex-babel-test-in-temp-dir
+    (latex-babel-test-with-buffer
+        "%#+header: :results file :file out.txt :file-mode o600\n\\begin{minted}{elisp}\n\"data\"-!-\n\\end{minted}\n"
+      (setq default-directory (file-name-as-directory (expand-file-name ".")))
+      (latex-babel-execute-src-block)
+      (should (file-exists-p "out.txt"))
+      (should (= (file-modes "out.txt") #o600)))))
+
+(defconst latex-babel-test--sections
+  (concat "\\section{One}\n"
+          "\\begin{minted}{elisp}\n(+ 1 0)\n\\end{minted}\n"
+          "\\subsection{One A}\n"
+          "\\begin{minted}{elisp}\n(+ 2 0)-!-\n\\end{minted}\n"
+          "\\section{Two}\n"
+          "\\begin{minted}{elisp}\n(+ 3 0)\n\\end{minted}\n")
+  "A document with two sections, the first with a subsection.")
+
+;;; Sections
+
+(ert-deftest latex-babel-test-section-bounds ()
+  "A section reaches to the next heading of the same or a higher level."
+  (latex-babel-test-with-buffer latex-babel-test--sections
+    ;; Point is in the subsection, so the bounds are those of One A.
+    (let ((b (latex-babel-section-bounds)))
+      (should (equal (buffer-substring (car b) (+ (car b) 11)) "\\subsection"))
+      (should (equal (buffer-substring (cdr b) (+ (cdr b) 8)) "\\section")))
+    (goto-char (point-min))
+    (let ((b (latex-babel-section-bounds)))
+      (should (= (car b) (point-min)))
+      (should (string-prefix-p "\\section{Two}"
+                               (buffer-substring (cdr b) (point-max)))))))
+
+(ert-deftest latex-babel-test-execute-section ()
+  "Running a section runs its blocks and its subsections, and no others."
+  (latex-babel-test-with-buffer latex-babel-test--sections
+    (goto-char (point-min))
+    (forward-line 2)
+    (should (= (latex-babel-execute-section) 2))
+    (should (string-match-p "RESULTS:\n\\\\begin{lbresults}\n1\n" (buffer-string)))
+    (should (string-match-p "RESULTS:\n\\\\begin{lbresults}\n2\n" (buffer-string)))
+    (should-not (string-match-p "\n3\n\\\\end{lbresults}" (buffer-string)))))
 
 (provide 'latex-babel-test)
 ;;; latex-babel-test.el ends here

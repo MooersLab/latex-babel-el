@@ -32,6 +32,7 @@
 (require 'latex-babel-cache)
 (require 'latex-babel-noweb)
 (require 'latex-babel-inline)
+(require 'latex-babel-call)
 
 (defcustom latex-babel-confirm-evaluate t
   "Whether to ask before a source block runs.
@@ -44,6 +45,7 @@ when the user must be asked."
   :group 'latex-babel)
 
 (defvar org-babel-current-src-block-location)
+(defvar *this*)
 (defvar org-babel-prompt-command)
 (defvar org-babel-shell-set-prompt-commands)
 
@@ -137,7 +139,9 @@ expanded, and the run is synchronous."
   (append (list (cons :async "no") (cons :noweb "no") (cons :cache "no"))
           (cl-remove-if (lambda (p)
                           (memq (car p) '(:result-params :result-type :async :noweb :cache
-                                                         :colname-names :rowname-names)))
+                                                         :colname-names :rowname-names
+                                                         ;; latex-babel applies these two itself.
+                                                         :post :wrap)))
                         params)))
 
 (defun latex-babel--run-in-org-buffer (block params)
@@ -168,10 +172,27 @@ when the block produced none."
 (defun latex-babel--run (block params)
   "Run BLOCK with processed PARAMS and return the raw result.
 Blocks in `latex-babel-org-buffer-languages' run in a temporary Org
-buffer and return Org text; the rest run directly."
-  (if (latex-babel-org-buffer-language-p (latex-babel-block-lang block))
-      (latex-babel--run-in-org-buffer block params)
-    (latex-babel--run-direct block params)))
+buffer and return Org text; the rest run directly.  A :post header
+argument then passes the result through another block."
+  (latex-babel--post-process
+   (if (latex-babel-org-buffer-language-p (latex-babel-block-lang block))
+       (latex-babel--run-in-org-buffer block params)
+     (latex-babel--run-direct block params))
+   params))
+
+(defun latex-babel--post-process (result params)
+  "Return RESULT passed through the :post block named in PARAMS.
+Without :post, return RESULT unchanged.  As in Org, the :post value
+is a reference such as \"round(x=*this*, digits=2)\": the named
+block runs with *this* standing for RESULT, through the same :var
+machinery as any other reference, and its value becomes the result.
+Like a darkroom print that goes through one more bath before it is
+hung up, the result is finished by a second block."
+  (let ((post (cdr (assq :post params))))
+    (if (not (and (stringp post) (not (string-blank-p post))))
+        result
+      (let ((*this* result))
+        (latex-babel-resolve-ref post)))))
 
 (defun latex-babel--run-direct (block params)
   "Run BLOCK with PARAMS through its org-babel backend in this buffer.
@@ -271,25 +292,90 @@ when the cache matches."
            (message "latex-babel: %s block finished"
                     (latex-babel-block-lang block))))))))
 
-;;; Inline calls
+;;; CALL lines and named calls
+
+(defun latex-babel-run-named (name extra-params &optional context)
+  "Run the source block called NAME with EXTRA-PARAMS.
+Return (VALUE . PARAMS), where PARAMS are the processed header
+arguments that decide how VALUE is written.  The block may be in
+another file of the document.  With CONTEXT, :eval or :export,
+return nil instead of running when the block's :eval value turns it
+off in that context; without it, signal a user error then."
+  (latex-babel-with-named-block
+   name
+   (lambda (block)
+     (let ((params (latex-babel--prepare-params block extra-params)))
+       (unless (and context (not (latex-babel-eval-allowed-p params context)))
+         (latex-babel--check-eval block params)
+         (cons (latex-babel--run block params) params))))))
 
 ;;;###autoload
-(defun latex-babel-execute-inline (&optional call)
+(defun latex-babel-execute-call-line (&optional call context)
+  "Run the %#+CALL: line CALL at point and insert its results below it.
+Return the value.  The named block runs with the call's header
+arguments and arguments, and the results get a %#+RESULTS: line of
+their own named after the call, such as square(x=4).  CONTEXT is as
+in `latex-babel-run-named'; when the block may not run there, do
+nothing and return nil."
+  (interactive)
+  (latex-babel-with-lookup-cache
+   (let* ((call (or call (latex-babel-call-at-point)
+                    (user-error "No %%#+CALL: line at point")))
+          (latex-babel--document-directory (latex-babel-document-directory))
+          (outcome (latex-babel-run-named (latex-babel-call-name call)
+                                          (latex-babel-call-extra-params call)
+                                          context)))
+     (when outcome
+       (prog1 (latex-babel-insert-result (car outcome) (cdr outcome)
+                                         (latex-babel-call-to-block call))
+         (message "latex-babel: %s finished" (latex-babel-call-string call)))))))
+
+;;; Inline calls
+
+(defun latex-babel--run-inline-code (call)
+  "Run the \\lbinline CALL and return (VALUE . PARAMS)."
+  (unless (latex-babel-inline-lang call)
+    (user-error "Inline call has no language"))
+  (let* ((block (latex-babel-inline-to-block call))
+         (params (latex-babel-process-params block)))
+    (latex-babel--check-eval block params)
+    (cons (latex-babel--run block params) params)))
+
+(defun latex-babel--run-inline-call (call &optional context)
+  "Run the block that the \\lbcall CALL names and return (VALUE . PARAMS).
+The call's optional header arguments and its arguments are added to
+the block's own, as for a %#+CALL: line.  CONTEXT is as in
+`latex-babel-run-named'."
+  (let ((parts (or (latex-babel-parse-call-text (latex-babel-inline-call call))
+                   (user-error "Cannot read the call %s" (latex-babel-inline-call call)))))
+    (latex-babel-run-named
+     (nth 0 parts)
+     (latex-babel-call-extra-params
+      (latex-babel-call--create
+       :name (nth 0 parts)
+       :inside (latex-babel-inline-header-string call)
+       :args (nth 2 parts)
+       :end-header (nth 3 parts)))
+     context)))
+
+;;;###autoload
+(defun latex-babel-execute-inline (&optional call context)
   "Run the inline CALL at point and write its value in \\lbresult.
-Return the value."
+CALL is an \\lbinline code call or an \\lbcall of a named block.
+Return the value.  CONTEXT is as in `latex-babel-run-named': when an
+\\lbcall names a block that may not run there, do nothing."
   (interactive)
   (latex-babel-with-lookup-cache
    (let* ((call (or call (latex-babel-inline-at-point)
-                    (user-error "No \\lbinline call at point")))
-          (block (progn
-                   (unless (latex-babel-inline-lang call)
-                     (user-error "Inline call has no language"))
-                   (latex-babel-inline-to-block call)))
-          (params (latex-babel-process-params block))
-          (value (progn (latex-babel--check-eval block params)
-                        (latex-babel--run block params)))
+                    (user-error "No \\lbinline or \\lbcall at point")))
+          (latex-babel--document-directory (latex-babel-document-directory))
+          (outcome (if (latex-babel-inline-call call)
+                       (latex-babel--run-inline-call call context)
+                     (latex-babel--run-inline-code call)))
+          (value (car outcome))
+          (params (cdr outcome))
           (rp (cdr (assq :result-params params))))
-     (unless (or (member "silent" rp) (member "none" rp))
+     (unless (or (null outcome) (member "silent" rp) (member "none" rp))
        (let ((text (concat "\\lbresult{" (latex-babel-inline-format value params) "}"))
              (beg (or (latex-babel-inline-result-begin call) (latex-babel-inline-end call)))
              (end (or (latex-babel-inline-result-end call) (latex-babel-inline-end call))))
@@ -309,7 +395,7 @@ Calls with :eval never or no are skipped.  Return how many ran."
      (latex-babel-map-inline-calls
       (lambda (call)
         (when (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :eval)
-          (latex-babel-execute-inline call)
+          (latex-babel-execute-inline call :eval)
           (setq count (1+ count)))))
      (when (called-interactively-p 'interactive)
        (message "latex-babel: ran %d inline calls" count))
@@ -393,19 +479,22 @@ The code runs in the session buffer and no results are inserted."
 
 ;;;###autoload
 (defun latex-babel-execute-buffer ()
-  "Run every source block in the buffer from top to bottom.
-Then run every inline \\lbinline call, also from top to bottom.
-Blocks and inline calls with :eval never or no are skipped, whether
-the value is set on them or in a %#+PROPERTY line."
+  "Run every source block and %#+CALL: line in the buffer, top to bottom.
+Then run every inline \\lbinline and \\lbcall, also from top to
+bottom.  Blocks, calls and inline calls with :eval never or no are
+skipped, whether the value is set on them or in a %#+PROPERTY line."
   (interactive)
   (latex-babel-with-lookup-cache
    (let ((count 0))
-     (latex-babel-map-src-blocks-editing
+     (latex-babel-map-executables-editing
       (lambda (block)
         ;; Read :eval with the file-wide %#+PROPERTY lines merged in,
         ;; so a document-wide :eval never skips the block.
         (when (latex-babel-eval-allowed-p (latex-babel-block-raw-params block) :eval)
           (latex-babel-execute-src-block block)
+          (setq count (1+ count))))
+      (lambda (call)
+        (when (latex-babel-execute-call-line call :eval)
           (setq count (1+ count)))))
      (setq count (+ count (latex-babel-execute-inline-buffer)))
      (message "latex-babel: ran %d blocks and inline calls" count))))
@@ -442,9 +531,11 @@ are left with their new results unsaved, for you to review."
 
 ;;;###autoload
 (defun latex-babel-remove-result (&optional block)
-  "Delete the results of the source BLOCK at point."
+  "Delete the results of the source BLOCK, or of the block or CALL line at point."
   (interactive)
   (let* ((block (or block (latex-babel-block-at-point)
+                    (let ((call (latex-babel-call-at-point)))
+                      (and call (latex-babel-call-to-block call)))
                     (user-error "No source block at point")))
          (region (latex-babel-result-region block)))
     (when region

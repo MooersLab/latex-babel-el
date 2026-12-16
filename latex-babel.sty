@@ -11,6 +11,10 @@
 %%   \begin{lbsrc}{python} ... \end{lbsrc}   a source block
 %%   \begin{lbresults} ... \end{lbresults}   results that latex-babel-el inserts
 %%
+%% Inline macros:
+%%   \lbinline[headers]{lang}{code}\lbresult{value}   inline code
+%%   \lbcall[headers]{name(args)}\lbresult{value}     inline call of a named block
+%%
 %% Also loads booktabs (for table results) and graphicx (for figure results).
 \NeedsTeXFormat{LaTeX2e}
 \ProvidesPackage{latex-babel}[2026/12/15 v0.10.0 Source and results environments for latex-babel-el]
@@ -41,6 +45,9 @@
 % Inline code: \lbinline[headers]{lang}{code} prints nothing, and the
 % value that latex-babel-el writes after it in \lbresult{...} is printed.
 \newcommand{\lbinline}[3][]{}
+% Inline call of a named block: \lbcall[headers]{name(args)} prints
+% nothing either; its value is printed by the \lbresult{...} after it.
+\newcommand{\lbcall}[2][]{}
 \newcommand{\lbresult}[1]{#1}
 
 \endinput

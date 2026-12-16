@@ -65,6 +65,7 @@
 (require 'latex-babel-tangle)
 (require 'latex-babel-weave)
 (require 'latex-babel-inline)
+(require 'latex-babel-call)
 (require 'latex-babel-edit)
 
 (defgroup latex-babel nil
@@ -117,7 +118,8 @@ example `TeX-command-master' in AUCTeX.
   :group 'latex-babel)
 
 (defun latex-babel-ctrl-c-ctrl-c (&optional arg)
-  "Run the source block at point, or fall back to the usual command.
+  "Run the source block, CALL line or inline call at point.
+Elsewhere, fall back to the usual command.
 Inside a block, a prefix ARG runs the block even when its cached
 results are up to date.  Outside a block, ARG is passed on to the
 fallback command as its prefix argument."
@@ -125,6 +127,8 @@ fallback command as its prefix argument."
   (cond
    ((latex-babel-inline-at-point)
     (latex-babel-execute-inline))
+   ((latex-babel-call-at-point)
+    (latex-babel-execute-call-line))
    ((latex-babel-block-at-point)
     (latex-babel-execute-src-block nil arg))
    (t

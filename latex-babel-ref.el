@@ -24,6 +24,9 @@
 ;;
 ;; As in Org, a reference can pass arguments, data=block(n=3), and
 ;; can pick rows and columns with an index, data=table[1:3,0].
+;;
+;; A :post reference such as round(x=*this*) goes through the same
+;; machinery; *this* stands for the result that is being post-processed.
 
 ;;; Code:
 
@@ -212,6 +215,14 @@ A block runs with ARGS, the text between the parentheses of a call.
 Look in the current buffer, then in the other files of the document.
 A name of the form FILE.tex:NAME looks only in FILE, which is read
 relative to the current file's folder."
+  (latex-babel--lookup name (lambda (found) (list (latex-babel--named-value found args)))))
+
+(defun latex-babel--lookup (name fn)
+  "Return the first non-nil value of FN on the element called NAME.
+FN gets the element from `latex-babel-find-named' and runs in the
+buffer that holds it.  Look in the current buffer, then in the other
+files of the document.  A name of the form FILE.tex:NAME looks only
+in FILE, which is read relative to the current file's folder."
   (if (string-match "\\`\\(.+\\.tex\\):\\(.+\\)\\'" name)
       (let* ((file (expand-file-name (match-string 1 name)
                                      (let ((here (latex-babel-current-file)))
@@ -221,11 +232,26 @@ relative to the current file's folder."
           (user-error "Cannot read %s for the reference %s" file name))
         (latex-babel-with-file-buffer file
           (let ((found (latex-babel-find-named inner)))
-            (and found (list (latex-babel--named-value found args))))))
+            (and found (funcall fn found)))))
     (latex-babel-project-find
      (lambda ()
        (let ((found (latex-babel-find-named name)))
-         (and found (list (latex-babel--named-value found args))))))))
+         (and found (funcall fn found)))))))
+
+(defun latex-babel-with-named-block (name fn)
+  "Call FN with the source block called NAME and return FN's value.
+FN runs in the buffer that holds the block, which may be another
+file of the document; a name of the form FILE.tex:NAME looks only in
+FILE.  Signal a user error when no source block has that name, or
+when the name comes back to a block that is already running."
+  (when (member name latex-babel--ref-stack)
+    (user-error "Circular call: %s"
+                (string-join (reverse (cons name latex-babel--ref-stack)) " -> ")))
+  (let ((latex-babel--ref-stack (cons name latex-babel--ref-stack)))
+    (car (or (latex-babel--lookup name (lambda (found)
+                                         (when (eq (car found) 'block)
+                                           (list (funcall fn (cdr found))))))
+             (user-error "No source block named %s" name)))))
 
 (defun latex-babel-resolve-ref (ref)
   "Return the value that the reference string REF points to.
@@ -247,6 +273,11 @@ document.  Signal a user error when nothing has that name."
      ((string-match-p "\\`[-+]?[0-9]*\\.?[0-9]+\\(?:[eE][-+]?[0-9]+\\)?\\'" s)
       (string-to-number s))
      ((string-match-p "\\`\".*\"\\'" s) (org-babel-read s t))
+     ((string= s "*this*")
+      ;; The result that a :post block works on, as in Org.
+      (if (boundp '*this*)
+          (symbol-value '*this*)
+        (user-error "*this* has a value only in a :post block's arguments")))
      ((string-match-p "\\`['(\\[]" s) (org-babel-read s))
      (t 'not-literal))))
 

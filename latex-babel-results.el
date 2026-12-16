@@ -105,14 +105,24 @@ Return BODY unchanged otherwise."
                value "\n"))
    (t (format "%s" value))))
 
+(defun latex-babel--begin-line (env arg)
+  "Return the \\begin{ENV} text with ARG after it.
+ARG, when non-nil, becomes the first argument, as in
+\\begin{minted}{org}.  An ARG that starts with [ or { is written as
+it is, so \"[frame=single]{python}\" gives options and an argument."
+  (concat "\\begin{" env "}"
+          (cond ((null arg) "")
+                ((string-match-p "\\`[[{]" arg) arg)
+                (t (concat "{" arg "}")))))
+
 (defun latex-babel--wrap-env (env arg text)
   "Return TEXT inside \\begin{ENV} and \\end{ENV}.
-ARG, when non-nil, becomes the first argument, as in
-\\begin{minted}{org}.  Signal a user error when TEXT holds a line
+ARG, when non-nil, becomes the first argument; see
+`latex-babel--begin-line'.  Signal a user error when TEXT holds a line
 that would end the environment early and break the document."
   (when (string-match-p (concat "^[ \t]*\\\\end{" (regexp-quote env) "}") text)
     (user-error "Result contains \\end{%s}, which would break the document" env))
-  (concat "\\begin{" env "}" (if arg (concat "{" arg "}") "") "\n"
+  (concat (latex-babel--begin-line env arg) "\n"
           (if (string-empty-p text) "" (concat text "\n"))
           "\\end{" env "}"))
 
@@ -222,32 +232,164 @@ figure float when :caption or :label is given."
   (and (consp value)
        (cl-some #'consp value)))
 
+;;; Choosing the format
+
+(defun latex-babel--result-kind (value rp)
+  "Return the kind of result that VALUE becomes under result params RP.
+The kind is one of the symbols org, file, raw, list, verbatim, table
+and row."
+  (cond
+   ((member "org" rp) 'org)
+   ((member "file" rp) 'file)
+   ((or (member "raw" rp) (member "latex" rp)) 'raw)
+   ((member "list" rp) 'list)
+   ((or (member "verbatim" rp) (member "scalar" rp) (member "output" rp)) 'verbatim)
+   ((or (member "table" rp) (member "vector" rp) (latex-babel--table-like-p value)) 'table)
+   ;; A flat list returned as a value becomes one table row, as in Org.
+   ((and (consp value) (member "value" rp)) 'row)
+   (t 'verbatim)))
+
+(defun latex-babel-wrap-spec (params)
+  "Return (ENV . ARG) from the :wrap header argument in PARAMS, or nil.
+A bare :wrap uses `latex-babel-results-environment'.  \":wrap ENV\"
+names the environment, and the text after ENV becomes its argument,
+so \":wrap minted python\" gives \\begin{minted}{python}.  Text that
+starts with [ or { is written as it is, as in \":wrap
+minted[frame=single]{python}\"."
+  (let ((cell (assq :wrap params)))
+    (when cell
+      (let ((v (string-trim (format "%s" (or (cdr cell) "")))))
+        (if (or (string-empty-p v)
+                (not (string-match "\\`\\([^][{} \t]+\\)[ \t]*\\(.*\\)\\'" v)))
+            (cons latex-babel-results-environment nil)
+          (let ((env (match-string 1 v))
+                (rest (match-string 2 v)))
+            (cons env (and (not (string-empty-p rest)) rest))))))))
+
 (defun latex-babel-format-result (value params)
-  "Return the LaTeX text for VALUE, chosen by the :result-params in PARAMS."
-  (let ((rp (cdr (assq :result-params params))))
+  "Return the LaTeX text for VALUE, chosen by the :result-params in PARAMS.
+With :wrap, text results (verbatim, raw and Org text) go straight
+into the named environment instead of the usual one, as Org does
+with #+begin_ENV.  Tables, lists and files are formatted as usual
+and then put inside the named environment."
+  (let* ((rp (cdr (assq :result-params params)))
+         (kind (latex-babel--result-kind value rp))
+         (wrap (latex-babel-wrap-spec params)))
+    (if (and wrap (memq kind '(org raw verbatim)))
+        (latex-babel--wrap-env (car wrap) (cdr wrap)
+                               (string-trim-right (latex-babel-value-to-string value)))
+      (let ((text
+             (pcase kind
+               ('org (latex-babel-format-org value))
+               ('file (latex-babel-format-file (format "%s" value) params))
+               ('raw (latex-babel-format-raw value))
+               ('list (latex-babel-format-list value))
+               ('table (latex-babel-table-to-tabular
+                        (cond ((latex-babel--table-like-p value) value)
+                              ((listp value) (list value))
+                              (t (list (list value))))
+                        params))
+               ('row (latex-babel-table-to-tabular (list value) params))
+               (_ (latex-babel-format-verbatim value)))))
+        (if wrap
+            ;; The formatted text may hold the same environment, such as
+            ;; a tabular inside :wrap tabular; the results reader counts
+            ;; nested environments, so no check is needed here.
+            (concat (latex-babel--begin-line (car wrap) (cdr wrap)) "\n"
+                    text "\n\\end{" (car wrap) "}")
+          text)))))
+
+;;; Appending and prepending
+
+;; With :results append or prepend, new results join the old ones
+;; instead of replacing them, like adding a line to a lab notebook
+;; instead of tearing out the page.  The results of one block must
+;; stay one piece of LaTeX that the results reader can find again, so
+;; the two are joined in one of three ways:
+;;
+;;   - two booktabs tabulars with the same columns: the new data rows
+;;     go into the old table, above or below the old rows;
+;;   - two environments with the same \begin line, or two raw fences:
+;;     the new text goes inside the old environment;
+;;   - anything else: both go between %#+begin_raw_results fences.
+
+(defun latex-babel--split-lines-env (text)
+  "Return (FIRST INNER LAST) of TEXT, one environment over many lines.
+FIRST and LAST are its first and last lines and INNER the lines
+between, or nil when TEXT has fewer than two lines."
+  (let ((lines (split-string text "\n")))
+    (when (cdr lines)
+      (list (car lines)
+            (butlast (cdr lines))
+            (car (last lines))))))
+
+(defun latex-babel--tabular-parts (text)
+  "Split TEXT, a booktabs tabular that latex-babel wrote, into three parts.
+Return (HEAD ROWS TAIL) as lists of lines, where HEAD holds the
+\\begin line, \\toprule and any header row with its \\midrule, ROWS
+the data rows, and TAIL \\bottomrule and \\end{tabular}.  Return nil
+when TEXT does not have that shape."
+  (let ((parts (latex-babel--split-lines-env text)))
+    (when (and parts
+               (string-prefix-p "\\begin{tabular}" (nth 0 parts))
+               (equal (nth 2 parts) "\\end{tabular}"))
+      (let ((inner (nth 1 parts)))
+        (when (and (equal (car inner) "\\toprule")
+                   (equal (car (last inner)) "\\bottomrule"))
+          (let* ((middle (butlast (cdr inner)))
+                 (header-p (equal (nth 1 middle) "\\midrule"))
+                 (head-n (if header-p 2 0)))
+            (list (cons (nth 0 parts) (cons "\\toprule" (cl-subseq middle 0 head-n)))
+                  (nthcdr head-n middle)
+                  (list "\\bottomrule" "\\end{tabular}"))))))))
+
+(defun latex-babel--raw-inner (text)
+  "Return the text between the raw fences of TEXT, or nil when it has none."
+  (let ((parts (latex-babel--split-lines-env text)))
+    (when (and parts
+               (string-match-p "\\`[ \t]*%#\\+begin_raw_results" (nth 0 parts))
+               (string-match-p "\\`[ \t]*%#\\+end_raw_results" (nth 2 parts)))
+      (string-join (nth 1 parts) "\n"))))
+
+(defun latex-babel-merge-results (old new mode)
+  "Return one results text that joins OLD and NEW.
+MODE is append, which puts NEW after OLD, or prepend, which puts it
+before.  See the commentary above for how the two are joined."
+  (let ((join (lambda (a b) (if (eq mode 'prepend) (append b a) (append a b))))
+        (old-tab (latex-babel--tabular-parts old))
+        (new-tab (latex-babel--tabular-parts new))
+        (old-env (latex-babel--split-lines-env old))
+        (new-env (latex-babel--split-lines-env new)))
     (cond
-     ((member "org" rp) (latex-babel-format-org value))
-     ((member "file" rp) (latex-babel-format-file (format "%s" value) params))
-     ((or (member "raw" rp) (member "latex" rp)) (latex-babel-format-raw value))
-     ((member "list" rp) (latex-babel-format-list value))
-     ((or (member "verbatim" rp) (member "scalar" rp) (member "output" rp))
-      (latex-babel-format-verbatim value))
-     ((or (member "table" rp) (member "vector" rp) (latex-babel--table-like-p value))
-      (latex-babel-table-to-tabular
-       (cond ((latex-babel--table-like-p value) value)
-             ((listp value) (list value))
-             (t (list (list value))))
-       params))
-     ((and (consp value) (member "value" rp))
-      ;; A flat list returned as a value becomes one table row, as in Org.
-      (latex-babel-table-to-tabular (list value) params))
-     (t (latex-babel-format-verbatim value)))))
+     ((and old-tab new-tab (equal (car (nth 0 old-tab)) (car (nth 0 new-tab))))
+      (string-join (append (nth 0 old-tab)
+                           (funcall join (nth 1 old-tab) (nth 1 new-tab))
+                           (nth 2 old-tab))
+                   "\n"))
+     ((and old-env new-env
+           (string-match-p "\\`[ \t]*\\\\begin{" (nth 0 old-env))
+           (equal (nth 0 old-env) (nth 0 new-env))
+           (equal (nth 2 old-env) (nth 2 new-env)))
+      (string-join (append (list (nth 0 old-env))
+                           (funcall join (nth 1 old-env) (nth 1 new-env))
+                           (list (nth 2 old-env)))
+                   "\n"))
+     (t
+      (let ((a (or (latex-babel--raw-inner old) old))
+            (b (or (latex-babel--raw-inner new) new)))
+        (string-join (append (list "%#+begin_raw_results")
+                             (funcall join
+                                      (if (string-empty-p a) nil (list a))
+                                      (if (string-empty-p b) nil (list b)))
+                             (list "%#+end_raw_results"))
+                     "\n"))))))
 
 ;;; Insertion
 
 (defun latex-babel-insert-result (result params block &optional hash)
   "Insert RESULT below BLOCK as PARAMS say, and return RESULT.
-Replace any earlier results of the block.  When HASH is non-nil it
+Replace any earlier results of the block, or, with :results append
+or prepend, join the new results to them.  When HASH is non-nil it
 is written into the %#+RESULTS line for caching."
   (let ((rp (cdr (assq :result-params params))))
     (cond
@@ -257,10 +399,25 @@ is written into the %#+RESULTS line for caching."
       result)
      (t
       (let* ((name (latex-babel-block-name block))
+             (region (latex-babel-result-region block))
+             (body (latex-babel-format-result result params))
+             (mode (cond ((member "append" rp) 'append)
+                         ((member "prepend" rp) 'prepend)))
+             (body (if (and mode region)
+                       (let ((old (save-excursion
+                                    (goto-char (car region))
+                                    (forward-line 1)
+                                    (if (> (point) (cdr region))
+                                        ""
+                                      (buffer-substring-no-properties
+                                       (point) (cdr region))))))
+                         (if (string-empty-p old)
+                             body
+                           (latex-babel-merge-results old body mode)))
+                     body))
              (text (concat "%#+RESULTS" (if hash (format "[%s]" hash) "") ":"
                            (if name (concat " " name) "") "\n"
-                           (latex-babel-format-result result params)))
-             (region (latex-babel-result-region block)))
+                           body)))
         (save-excursion
           (if region
               (progn (delete-region (car region) (cdr region))

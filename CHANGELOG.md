@@ -3,6 +3,19 @@
 All notable changes to latex-babel-el are listed here.
 Versions follow the phases of `latex-babel-el-plan.org`.
 
+## Unreleased
+
+Phase 9: the org-babel features that a reviewer would most likely notice were missing.
+
+- `:wrap` picks the results environment for one block. A bare `:wrap` uses `latex-babel-results-environment`, `:wrap ENV ARG` writes `\begin{ENV}{ARG}`, and text that starts with `[` or `{` keeps its options. Text results go straight into the environment; tables, lists and figures go inside it.
+- `:post` passes a block's result through another named block, as in Org. `*this*` in the reference's arguments stands for the result, and an Emacs Lisp `:post` block can read `*this*` directly. Cycles are caught. The `:post` reference uses the same lookup as `:var`, so the block can be in another file.
+- `:results append` and `:results prepend` join new results to the old ones. Tables with the same columns become one table, results in the same environment share it, and anything else goes between raw fences, so the results stay one piece that can be found and replaced.
+- `%#+CALL: NAME[INSIDE-HEADER](ARGUMENTS) END-HEADER` lines run a named block with other arguments and write the results under their own `%#+RESULTS: NAME(ARGUMENTS)` line. `C-c C-c` runs the line and `C-c , k` removes its results. New file latex-babel-call.el reads CALL lines.
+- `latex-babel-execute-buffer` and evaluation before weaving run source blocks and CALL lines together in buffer order. A call to a block with `:eval never` is skipped. Weaving keeps the results of a call and drops the CALL line.
+- Inline calls of named blocks: `\lbcall[headers]{name(args)}\lbresult{...}`, Org's `call_name()`. They run with `C-c C-c`, `C-c , i`, `C-c , b` and weaving with evaluation. `latex-babel.sty` defines `\lbcall` to print nothing.
+- Blocks run in a hidden Org buffer (Jupyter) no longer pass `:post` or `:wrap` to Org, because latex-babel applies both itself.
+- New test file test/latex-babel-phase9-test.el with 23 tests; the Makefile runs it and byte-compiles latex-babel-call.el.
+
 ## 0.10.0 (2026-12-15)
 
 - Inline `\lbinline` calls now run from top to bottom, so a call in a `:session` can use what an earlier call set up.

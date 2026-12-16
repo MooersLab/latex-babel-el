@@ -30,6 +30,9 @@
 ;; LaTeX reads the code as a macro argument, so a % in the code starts
 ;; a comment; avoid % in inline code.
 ;;
+;; \lbcall[headers]{name(args)} runs a named block instead, like Org's
+;; call_name(args), and writes its value in \lbresult in the same way.
+;;
 ;; This file finds and formats inline calls.  The commands that run
 ;; them, `latex-babel-execute-inline' and
 ;; `latex-babel-execute-inline-buffer', live in latex-babel-exec.el.
@@ -63,8 +66,10 @@ The call's own optional argument overrides them."
 
 (cl-defstruct (latex-babel-inline (:constructor latex-babel-inline--create)
                                   (:copier nil))
-  "An inline call found in the buffer."
-  begin end lang code header-string result-begin result-end)
+  "An inline call found in the buffer.
+An \\lbinline call has LANG and CODE.  An \\lbcall has CALL, the
+text name(args) of the named block it runs, and no LANG or CODE."
+  begin end lang code header-string result-begin result-end call)
 
 (defun latex-babel--group-at (pos open)
   "Return (BEG . END) of the balanced group opened by OPEN at POS.
@@ -79,7 +84,54 @@ no such group."
                    (cons (1+ pos) (1- (point))))
           (scan-error nil))))))
 
+(defconst latex-babel-inline-regexp "\\\\lb\\(inline\\|call\\)\\_>"
+  "Regexp for the start of an inline call: \\lbinline or \\lbcall.
+Group 1 is inline or call.")
+
+(defun latex-babel--result-after (pos)
+  "Return (BEG . END) of an \\lbresult{...} right after POS, or nil."
+  (save-excursion
+    (goto-char pos)
+    (when (looking-at "[ \t]*\\\\lbresult{")
+      (let* ((beg (match-beginning 0))
+             (g (latex-babel--group-at (1- (match-end 0)) ?\{)))
+        (when g (cons beg (1+ (cdr g))))))))
+
 (defun latex-babel--parse-inline-at (start)
+  "Parse the \\lbinline or \\lbcall call beginning at START.
+Return a `latex-babel-inline', or nil when the call is malformed."
+  (save-excursion
+    (goto-char start)
+    (if (looking-at "\\\\lbcall\\_>")
+        (latex-babel--parse-lbcall-at start)
+      (latex-babel--parse-lbinline-at start))))
+
+(defun latex-babel--parse-lbcall-at (start)
+  "Parse the \\lbcall[opts]{name(args)} call beginning at START.
+Return a `latex-babel-inline', or nil when the call is malformed."
+  (save-excursion
+    (goto-char (+ start (length "\\lbcall")))
+    (let (opts)
+      (skip-chars-forward " \t")
+      (when (eq (char-after) ?\[)
+        (let ((g (latex-babel--group-at (point) ?\[)))
+          (when g
+            (setq opts (buffer-substring-no-properties (car g) (cdr g)))
+            (goto-char (1+ (cdr g))))))
+      (skip-chars-forward " \t")
+      (let ((g (latex-babel--group-at (point) ?\{)))
+        (when g
+          (let* ((end (1+ (cdr g)))
+                 (result (latex-babel--result-after end)))
+            (latex-babel-inline--create
+             :begin start :end end
+             :call (string-trim (buffer-substring-no-properties (car g) (cdr g)))
+             :header-string (string-join
+                             (delq nil (list latex-babel-inline-default-header-args opts))
+                             " ")
+             :result-begin (car result) :result-end (cdr result))))))))
+
+(defun latex-babel--parse-lbinline-at (start)
   "Parse the \\lbinline call beginning at START.
 Return a `latex-babel-inline', or nil when the call is malformed."
   (save-excursion
@@ -101,14 +153,10 @@ Return a `latex-babel-inline', or nil when the call is malformed."
             (when g2
               (setq code (buffer-substring-no-properties (car g2) (cdr g2)))
               (goto-char (1+ (cdr g2)))
-              (let ((end (point))
-                    rbeg rend)
-                (when (looking-at "[ \t]*\\\\lbresult{")
-                  (let* ((brace (1- (match-end 0)))
-                         (g3 (latex-babel--group-at brace ?\{)))
-                    (when g3
-                      (setq rbeg (match-beginning 0)
-                            rend (1+ (cdr g3))))))
+              (let* ((end (point))
+                     (result (latex-babel--result-after end))
+                     (rbeg (car result))
+                     (rend (cdr result)))
                 (latex-babel-inline--create
                  :begin start :end end
                  :lang (latex-babel-normalize-language lang)
@@ -119,14 +167,14 @@ Return a `latex-babel-inline', or nil when the call is malformed."
                  :result-begin rbeg :result-end rend)))))))))
 
 (defun latex-babel-inline-at-point ()
-  "Return the inline call at point, including its \\lbresult, or nil."
+  "Return the \\lbinline or \\lbcall at point, with its \\lbresult, or nil."
   (save-excursion
     (let ((pos (point))
           (case-fold-search nil)
           found)
       (end-of-line)
       (let ((limit (save-excursion (forward-line -3) (point))))
-        (while (and (not found) (search-backward "\\lbinline" limit t))
+        (while (and (not found) (re-search-backward latex-babel-inline-regexp limit t))
           (let ((call (latex-babel--parse-inline-at (point))))
             (when (and call
                        (<= (latex-babel-inline-begin call) pos)
@@ -158,7 +206,7 @@ Return a `latex-babel-inline', or nil when the call is malformed."
       (latex-babel-escape text))))
 
 (defun latex-babel-map-inline-calls (fn)
-  "Call FN with each inline call in the buffer, from top to bottom.
+  "Call FN with each \\lbinline and \\lbcall in the buffer, from top to bottom.
 Calls run in reading order, so a call in a :session can use what an
 earlier call set up.  A marker is placed at every call first, and
 each call is parsed again just before FN sees it, so the results
@@ -167,7 +215,7 @@ that FN inserts do not leave later positions stale."
     (save-excursion
       (goto-char (point-min))
       (let ((case-fold-search nil))
-        (while (search-forward "\\lbinline" nil t)
+        (while (re-search-forward latex-babel-inline-regexp nil t)
           (push (copy-marker (match-beginning 0)) markers))))
     (setq markers (nreverse markers))
     (unwind-protect

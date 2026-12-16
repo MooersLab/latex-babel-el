@@ -32,7 +32,12 @@ See `examples/demo.tex` for a document that was run with `latex-babel-execute-bu
   - [Manual installation](#manual-installation)
 - [Keys in `latex-babel-mode`](#keys-in-latex-babel-mode)
 - [How it compares with knitr and PythonTeX](#how-it-compares-with-knitr-and-pythontex)
+- [What results look like](#what-results-look-like)
+  - [Choosing the environment with `:wrap`](#choosing-the-environment-with-wrap)
+  - [Keeping old results with `:results append`](#keeping-old-results-with-results-append)
 - [Passing data with `:var`](#passing-data-with-var)
+- [Post-processing with `:post`](#post-processing-with-post)
+- [Calling a block again with `%#+CALL:`](#calling-a-block-again-with-call)
 - [Tangling](#tangling)
 - [Weaving and compiling](#weaving-and-compiling)
 - [Documents split over several files](#documents-split-over-several-files)
@@ -191,14 +196,14 @@ For AUCTeX or latexmk runs outside Emacs, `M-x latex-babel-copy-sty` copies the 
 
 | Key         | Command                                                          |
 |-------------|------------------------------------------------------------------|
-| `C-c C-c`   | Run the block or inline call at point. Elsewhere, run the usual command. |
+| `C-c C-c`   | Run the block, `%#+CALL:` line, `\lbinline` or `\lbcall` at point. Elsewhere, run the usual command. |
 | `C-c '`     | Edit the block at point in its language's mode. Elsewhere, run the usual command. |
 | `C-u C-c C-c` | Run the block even when its cached results are up to date.     |
 | `C-c , e`   | `latex-babel-execute-src-block`                                  |
-| `C-c , b`   | `latex-babel-execute-buffer` (skips blocks with `:eval never`)   |
+| `C-c , b`   | `latex-babel-execute-buffer` (blocks and `%#+CALL:` lines in order; skips `:eval never`) |
 | `C-c , n`   | `latex-babel-next-src-block`                                     |
 | `C-c , p`   | `latex-babel-previous-src-block`                                 |
-| `C-c , k`   | `latex-babel-remove-result`                                      |
+| `C-c , k`   | `latex-babel-remove-result` (also on a `%#+CALL:` line)          |
 | `C-c , z`   | `latex-babel-switch-to-session` (`C-u` loads `:var` values first) |
 | `C-c , l`   | `latex-babel-load-in-session` (send the block to its session)     |
 | `C-c , c`   | `latex-babel-clear-cache`                                         |
@@ -234,8 +239,45 @@ Because the results are written into the document, a co-author without Emacs can
 | `:results file :file x.tex`              | `\input{x}`                                                        |
 | `:results file :file x.txt`              | `\VerbatimInput{x.txt}`                                            |
 | `:results silent` or `none`              | nothing in the buffer                                              |
+| `:wrap ENV` or `:wrap ENV ARG`           | text results in `\begin{ENV}{ARG}`; tables, lists and files inside `\begin{ENV}` |
+| `:results append` or `prepend`           | new results joined to the old ones instead of replacing them       |
 
 Table cells are escaped for LaTeX. Set `latex-babel-escape-table-cells` to nil when cells hold LaTeX markup on purpose.
+
+### Choosing the environment with `:wrap`
+
+`:wrap` lets one block pick its own results environment, as `#+begin_ENV` does in Org.
+`latex-babel-results-environment` stays the default for every other block.
+
+```latex
+%#+header: :results output :wrap minted python
+\begin{minted}{python}
+print("def f(x):\n    return 2 * x")
+\end{minted}
+%#+RESULTS:
+\begin{minted}{python}
+def f(x):
+    return 2 * x
+\end{minted}
+```
+
+- A bare `:wrap` uses `latex-babel-results-environment` (by default `lbresults`).
+- `:wrap ENV` writes `\begin{ENV}`, and `:wrap ENV ARG` writes `\begin{ENV}{ARG}`.
+- Text that starts with `[` or `{` is copied as it is, so `:wrap Verbatim[frame=single]` and `:wrap minted[linenos]{python}` keep their options.
+- Text results (output, values, `:results raw` and Org text) go straight into the environment without escaping, so pick a verbatim environment for program output.
+- Tables, lists and figures are formatted as usual and then placed inside the environment, so `:wrap center` centers a booktabs table.
+
+### Keeping old results with `:results append`
+
+With `:results append`, each run adds its results below the old ones instead of replacing them, like adding a line to a lab notebook instead of tearing out the page.
+`:results prepend` puts the newest results first.
+The results of one block stay one piece of LaTeX, so latex-babel can still find, replace and read them.
+
+- Two booktabs tables with the same columns become one table, and the new rows go below (or above) the old rows.
+- Two results in the same environment, such as two `lbresults` outputs or two `itemize` lists, share one environment.
+- Results of different kinds go together between `%#+begin_raw_results` and `%#+end_raw_results` fences.
+
+Change the header back to `:results replace`, or leave out append, to replace everything with one fresh result.
 
 ## Passing data with `:var`
 
@@ -258,6 +300,72 @@ A & 1.5 \\
 A `:var` value can be a literal (`n=5`, `s="text"`, `l='(1 2)`), the name of a source block (the block runs), the name of a `tabular` (also inside a `table` float), or the name on a `%#+RESULTS:` line.
 As in Org, `name(n=3)` passes arguments to a block and `name[1:2,0]` picks rows and columns.
 Circular references are caught.
+
+## Post-processing with `:post`
+
+`:post` passes a block's result through a second named block before it is written, like a darkroom print that goes through one more bath before it is hung up.
+The value is a reference, as for `:var`, and the special value `*this*` stands for the first block's result.
+
+```latex
+%#+name: round-to
+%#+header: :var x=0 :var digits=2
+\begin{minted}{elisp}
+(/ (round (* x (expt 10 digits))) (float (expt 10 digits)))
+\end{minted}
+
+%#+header: :post round-to(x=*this*, digits=1)
+\begin{minted}{python}
+return 22 / 7
+\end{minted}
+%#+RESULTS:
+\begin{lbresults}
+3.1
+\end{lbresults}
+```
+
+Arguments can also be given by position, as in `:post round-to(*this*, 1)`.
+The `:post` block can be in another file of the document, and its result is written with the first block's `:results`, `:wrap` and other header arguments.
+`*this*` has a value only inside the arguments of a `:post` reference; an Emacs Lisp `:post` block can also read the variable `*this*` directly.
+
+## Calling a block again with `%#+CALL:`
+
+A `%#+CALL:` line runs a named block again with other arguments, as Org's `#+CALL:` does.
+It is a recipe card that says "make the soup from page 12, but with twice the salt".
+
+```latex
+%#+name: square
+%#+header: :var x=2
+\begin{minted}{python}
+return x * x
+\end{minted}
+
+%#+CALL: square(x=4)
+%#+RESULTS: square(x=4)
+\begin{lbresults}
+16
+\end{lbresults}
+```
+
+Press `C-c C-c` on the CALL line to run it.
+The results get their own `%#+RESULTS:` line named after the call, so several calls of one block keep separate results.
+The full syntax is Org's, `%#+CALL: NAME[INSIDE-HEADER](ARGUMENTS) END-HEADER`, as in `%#+CALL: square[:results raw](5) :wrap center`.
+Arguments are `NAME=VALUE` pairs or plain values that fill the block's `:var` arguments in order, and the parentheses may be left out when there are none.
+The named block can be in another file of the document, or named as `FILE.tex:NAME`.
+
+`C-c , b` runs source blocks and CALL lines together from top to bottom, so a CALL line sees fresh results from the blocks above it.
+A call to a block with `:eval never` is skipped.
+Weaving drops the CALL line and keeps its results, as Org exports the results of a call.
+CALL lines always run; `:cache yes` on the named block does not apply to them yet.
+
+To call a named block in the middle of a sentence, use `\lbcall`, Org's `call_name()`:
+
+```latex
+The area is \lbcall{square(x=3)}\lbresult{9} square meters.
+```
+
+`C-c C-c` on `\lbcall` (or `C-c , i` for every inline call) writes the value into `\lbresult`.
+Header arguments go in an optional first argument, as in `\lbcall[:results raw]{square(x=3)}`.
+`latex-babel.sty` makes `\lbcall` print nothing, so the reader sees only the value.
 
 ## File-wide defaults
 
@@ -438,6 +546,7 @@ Values are escaped for LaTeX (`%` becomes `\%`) unless `:results raw` or `:resul
 Inline Python without a session needs `return`, because ob-python reports `None` for a bare expression.
 LaTeX reads the code as a macro argument, so avoid `%` in inline code.
 `C-c , b` and weaving with evaluation also run the inline calls, except those with `:eval never-export` or `no-export`.
+`\lbcall{name(args)}` runs a named block inline; see [Calling a block again with `%#+CALL:`](#calling-a-block-again-with-call).
 
 ## Jupyter kernels
 
@@ -573,6 +682,7 @@ It leaves out `latex-babel-polymode.el`, because MELPA requires every dependency
 
 | Version | Changes | Date |
 |:--------|:--------|:-----|
+| Unreleased | Phase 9, the org-babel features a reviewer would most likely miss. `:wrap` picks the results environment per block. `:post` passes results through another named block with `*this*`. `:results append` and `prepend` keep earlier results. `%#+CALL:` lines run a named block with new arguments, and `\lbcall{name(args)}` does the same inline. 157 tests. | |
 | 0.10.0 | Maintainability pass. Fixes: inline calls now run from top to bottom, and `:eval never` set in `%#+PROPERTY` or on an inline call no longer stops `latex-babel-execute-buffer`. Detangle and the edit buffer now keep the indentation of a block whose first line is indented more than the rest. One `:eval` check, one header-argument merge, one marker-based block walker, one indentation rule and shared regexps replace duplicated code. The load order between files goes one way, and names shared across files are public. A per-command cache makes multi-file documents about 2.5 times faster. The package byte-compiles again on Emacs 30 and later, so CI passes on every Emacs version it tests. 134 tests. | 2026-12-15 |
 | 0.9.0 | Jupyter kernels through emacs-jupyter: `jupyter` and `jupyter-LANG` blocks run synchronously in a hidden Org buffer, and their Org text results go into a minted `org` block. New `:results org`. GIF of the Jupyter workflow. 125 tests. | 2026-12-14 |
 | 0.8.0 | Documents split over several files: `%!TEX root` and `TeX-master`, `:var` and noweb across files, inherited `%#+PROPERTY` lines, project weave, run and tangle commands. Screenshots, GIFs and straight.el install examples in the README. 119 tests. | 2026-12-14 |

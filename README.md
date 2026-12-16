@@ -573,6 +573,7 @@ It leaves out `latex-babel-polymode.el`, because MELPA requires every dependency
 
 | Version | Changes | Date |
 |:--------|:--------|:-----|
+| Unreleased | Maintainability pass. Fixes: inline calls now run from top to bottom, and `:eval never` set in `%#+PROPERTY` or on an inline call no longer stops `latex-babel-execute-buffer`. Detangle and the edit buffer now keep the indentation of a block whose first line is indented more than the rest. One `:eval` check, one header-argument merge, one marker-based block walker, one indentation rule and shared regexps replace duplicated code. The load order between files goes one way, and names shared across files are public. A per-command cache makes multi-file documents about 2.5 times faster. 134 tests. | 2026-12-16 |
 | 0.9.0 | Jupyter kernels through emacs-jupyter: `jupyter` and `jupyter-LANG` blocks run synchronously in a hidden Org buffer, and their Org text results go into a minted `org` block. New `:results org`. GIF of the Jupyter workflow. 125 tests. | 2026-12-14 |
 | 0.8.0 | Documents split over several files: `%!TEX root` and `TeX-master`, `:var` and noweb across files, inherited `%#+PROPERTY` lines, project weave, run and tangle commands. Screenshots, GIFs and straight.el install examples in the README. 119 tests. | 2026-12-14 |
 | 0.7.0 | Release preparation: GitHub Actions CI on Emacs 29.4 to the snapshot, package-lint, `latex-babel-copy-sty`, CHANGELOG, LICENSE and the MELPA recipe. | 2026-12-14 |

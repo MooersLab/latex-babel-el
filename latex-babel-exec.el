@@ -351,26 +351,13 @@ Blocks and inline calls with :eval never or no are skipped, whether
 the value is set on them or in a %#+PROPERTY line."
   (interactive)
   (let ((count 0))
-    (save-excursion
-      (goto-char (point-min))
-      (let ((case-fold-search nil))
-        (while (re-search-forward (latex-babel--begin-regexp) nil t)
-          (let ((block (save-excursion
-                         (goto-char (match-beginning 0))
-                         (latex-babel-block-at-point))))
-            (when block
-              ;; Read :eval with the file-wide %#+PROPERTY lines merged
-              ;; in, so a document-wide :eval never skips the block.
-              (when (latex-babel-eval-allowed-p
-                     (latex-babel-block-raw-params block) :eval)
-                (latex-babel-execute-src-block block)
-                (setq count (1+ count)))
-              ;; Re-parse, because the results changed the buffer.
-              (goto-char (latex-babel-block-end
-                          (save-excursion
-                            (goto-char (latex-babel-block-begin block))
-                            (end-of-line)
-                            (latex-babel-block-at-point)))))))))
+    (latex-babel-map-src-blocks-editing
+     (lambda (block)
+       ;; Read :eval with the file-wide %#+PROPERTY lines merged in,
+       ;; so a document-wide :eval never skips the block.
+       (when (latex-babel-eval-allowed-p (latex-babel-block-raw-params block) :eval)
+         (latex-babel-execute-src-block block)
+         (setq count (1+ count)))))
     (setq count (+ count (latex-babel-execute-inline-buffer)))
     (message "latex-babel: ran %d blocks and inline calls" count)))
 

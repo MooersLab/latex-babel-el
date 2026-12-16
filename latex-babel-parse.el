@@ -367,5 +367,31 @@ Return the list of values that FN returned."
             (forward-line 1)))))
     (nreverse values)))
 
+(defun latex-babel-map-src-blocks-editing (fn)
+  "Call FN with each source block in the buffer, letting FN change the buffer.
+Blocks are visited from top to bottom, and the list of FN's values is
+returned.  Use this instead of `latex-babel-map-src-blocks' when FN
+inserts or removes text, for example by writing results.
+
+It works like putting a bookmark in every chapter before editing the
+book: a marker is placed at each block's \\begin line first, and
+each block is parsed again from its marker just before FN sees it,
+so the positions FN gets are always current."
+  (let ((markers (latex-babel-map-src-blocks
+                  (lambda (block) (copy-marker (latex-babel-block-begin block)))))
+        (re (latex-babel--begin-regexp))
+        (case-fold-search nil)
+        values)
+    (unwind-protect
+        (dolist (m markers)
+          (let ((block (save-excursion
+                         (goto-char m)
+                         (when (looking-at re)
+                           (latex-babel--parse-block-at-begin)))))
+            (when block
+              (push (save-excursion (funcall fn block)) values))))
+      (dolist (m markers) (set-marker m nil)))
+    (nreverse values)))
+
 (provide 'latex-babel-parse)
 ;;; latex-babel-parse.el ends here

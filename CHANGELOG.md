@@ -11,6 +11,7 @@ Versions follow the phases of `latex-babel-el-plan.org`.
 - One test, `latex-babel-eval-allowed-p`, now decides for every command whether a block may run.
 - Three regression tests cover these fixes.
 - Header arguments are merged in one place, `latex-babel-block-raw-params`, which running, noweb, tangling, weaving and inline calls all use.
+- `latex-babel-map-src-blocks-editing` walks the blocks with markers, so commands that insert results get fresh positions; `latex-babel-execute-buffer` and evaluation before weaving both use it.
 
 ## 0.9.0 (2026-12-14)
 

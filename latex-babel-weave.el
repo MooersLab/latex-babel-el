@@ -121,25 +121,13 @@ when the body is shown as written."
 
 (defun latex-babel--evaluate-for-export ()
   "Run every block in the current buffer that may run on export."
-  (let ((case-fold-search nil)
-        (pos (point-min)))
-    (while (save-excursion
-             (goto-char pos)
-             (when (re-search-forward (latex-babel--begin-regexp) nil t)
-               (setq pos (match-beginning 0))))
-      (let* ((block (save-excursion (goto-char pos) (end-of-line)
-                                    (latex-babel-block-at-point)))
-             (params (and block (latex-babel-block-raw-params block))))
-        (when (and block
-                   (latex-babel-block-lang block)
-                   (latex-babel-eval-allowed-p params :export)
-                   (not (member "none" (split-string (or (cdr (assq :results params)) "")))))
-          (latex-babel-execute-src-block block))
-        ;; Move past this block, re-reading it because results changed.
-        (setq pos (save-excursion
-                    (goto-char pos) (end-of-line)
-                    (let ((b (latex-babel-block-at-point)))
-                      (if b (latex-babel-block-end b) (line-end-position))))))))
+  (latex-babel-map-src-blocks-editing
+   (lambda (block)
+     (let ((params (latex-babel-block-raw-params block)))
+       (when (and (latex-babel-block-lang block)
+                  (latex-babel-eval-allowed-p params :export)
+                  (not (member "none" (split-string (or (cdr (assq :results params)) "")))))
+         (latex-babel-execute-src-block block)))))
   (latex-babel-map-inline-calls
    (lambda (call)
      (when (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :export)

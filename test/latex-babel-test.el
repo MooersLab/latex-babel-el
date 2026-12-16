@@ -292,5 +292,33 @@ parameters keep the same winners."
         (should (equal (cdr (assq :session params)) "c"))
         (should (equal (cdr (assq :cache params)) "yes"))))))
 
+(ert-deftest latex-babel-test-map-src-blocks-editing ()
+  "The editing walker still visits every block when FN shrinks a block.
+FN replaces each body with one short line and then writes results.
+A walker that jumped to the old end of the block would land past the
+next blocks and skip them."
+  (latex-babel-test-with-buffer
+      (concat "\\begin{lbsrc}{elisp}\n"
+              (mapconcat (lambda (_) ";; filler line") (number-sequence 1 20) "\n")
+              "\n(+ 1 2)\n\\end{lbsrc}\n"
+              "\\begin{lbsrc}{elisp}\n(+ 1 1)\n\\end{lbsrc}\n"
+              "\\begin{lbsrc}{elisp}\n(* 6 7)\n\\end{lbsrc}\n")
+    (let ((seen (latex-babel-map-src-blocks-editing
+                 (lambda (block)
+                   (let ((body (car (last (split-string (latex-babel-block-body block) "\n")))))
+                     (delete-region (latex-babel-block-body-begin block)
+                                    (latex-babel-block-body-end block))
+                     (goto-char (latex-babel-block-body-begin block))
+                     (insert body "\n")
+                     body)))))
+      (should (equal seen '("(+ 1 2)" "(+ 1 1)" "(* 6 7)")))
+      (should-not (string-match-p "filler" (buffer-string)))
+      ;; Running every block afterwards writes each result once.
+      (latex-babel-execute-buffer)
+      (latex-babel-execute-buffer)
+      (should (= 3 (how-many "^%#\\+RESULTS:" (point-min) (point-max))))
+      (dolist (v '("3" "2" "42"))
+        (should (string-match-p (concat "^" v "$") (buffer-string)))))))
+
 (provide 'latex-babel-test)
 ;;; latex-babel-test.el ends here

@@ -288,5 +288,23 @@
     (let ((woven (latex-babel-weave-string t)))
       (should (string-match-p "lbresult{25}" woven)))))
 
+(ert-deftest latex-babel-test-regression-call-line-cache ()
+  "A CALL line on a block with :cache yes runs the block only once.
+The second run finds the stored results up to date, as a run of the
+block itself does.  Fixed in step 4 of the second maintainability
+review, where the four run paths share one core."
+  :expected-result :failed
+  (setq latex-babel-test--counter 0)
+  (latex-babel-test-with-buffer
+      (concat "%#+name: counted\n%#+header: :cache yes\n"
+              "\\begin{minted}{elisp}\n"
+              "(progn (setq latex-babel-test--counter (1+ latex-babel-test--counter)) 7)\n"
+              "\\end{minted}\n"
+              "%#+CALL: counted()-!-\n")
+    (latex-babel-execute-call-line)
+    (latex-babel-execute-call-line)
+    (should (string-search "\\begin{lbresults}\n7\n\\end{lbresults}" (buffer-string)))
+    (should (= latex-babel-test--counter 1))))
+
 (provide 'latex-babel-phase9-test)
 ;;; latex-babel-phase9-test.el ends here

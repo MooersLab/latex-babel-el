@@ -266,5 +266,31 @@ The chapter then inherits the main file's new %#+PROPERTY line."
             (insert "%#+PROPERTY: header-args :session two\n"))
           (should (string-match-p ":session two" (latex-babel-master-header-args nil))))))))
 
+(ert-deftest latex-babel-test-regression-session-folder ()
+  "A session started from a chapter starts in the main file's folder.
+Blocks run in the main file's folder, so a session started with
+`latex-babel-switch-to-session' must start there too; otherwise
+relative file names in the session depend on which command started
+it.  Fixed in step 2 of the second maintainability review."
+  :expected-result :failed
+  (unwind-protect
+      (latex-babel-test-with-project
+          (list (cons "main.tex"
+                      "\\documentclass{book}\n\\begin{document}\n\\input{ch/one}\n\\end{document}\n")
+                (cons "ch/one.tex"
+                      (concat "%!TEX root = ../main.tex\n"
+                              "%#+header: :session *lbdir*\n"
+                              "\\begin{minted}{bash}\necho hi\n\\end{minted}\n")))
+        (with-current-buffer (latex-babel-test--open "ch/one.tex")
+          (goto-char (point-min))
+          (search-forward "echo hi")
+          (save-window-excursion
+            (latex-babel-switch-to-session))
+          (should (equal (file-truename (with-current-buffer "*lbdir*" default-directory))
+                         (file-truename dir)))))
+    (when (get-buffer "*lbdir*")
+      (let ((kill-buffer-query-functions nil))
+        (kill-buffer "*lbdir*")))))
+
 (provide 'latex-babel-project-test)
 ;;; latex-babel-project-test.el ends here

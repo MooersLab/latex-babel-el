@@ -273,6 +273,19 @@ Blocks and other inline calls still run."
       (should-not (string-match-p (regexp-quote "(* 1 1)}\\lbresult") text))
       (should (string-match-p (regexp-quote "(* 6 7)}\\lbresult{42}") text)))))
 
+(ert-deftest latex-babel-test-regression-block-without-language ()
+  "A block without a language does not stop `latex-babel-execute-buffer'.
+A plain Verbatim block is a source block to the parser but has no
+language, so there is nothing to run.  The run skips it, as weaving
+does, and the blocks below it still run.  Fixed in step 2 of the
+second maintainability review."
+  :expected-result :failed
+  (latex-babel-test-with-buffer
+      (concat "\\begin{Verbatim}\nplain text\n\\end{Verbatim}\n\n"
+              "\\begin{lbsrc}{elisp}\n(+ 1 2)\n\\end{lbsrc}\n")
+    (latex-babel-execute-buffer)
+    (should (string-match-p "^3$" (buffer-string)))))
+
 (ert-deftest latex-babel-test-raw-params-order ()
   "Header arguments merge in one order, weakest to strongest.
 File-wide lines lose to header-args:LANG lines, which lose to the

@@ -110,5 +110,39 @@
                            (latex-babel-weave-string t)))
     (should-not latex-babel--async-jobs)))
 
+(ert-deftest latex-babel-test-regression-async-failure-keeps-results ()
+  "A failed :async run leaves the block's earlier results in place.
+A synchronous run that fails does not touch the old results, and an
+:async run should behave the same.  Fixed in step 2 of the second
+maintainability review."
+  :expected-result :failed
+  (latex-babel-test-with-buffer
+      (concat latex-babel-test--async-header "(error \"boom\")-!-\n\\end{minted}\n"
+              "%#+RESULTS:\n\\begin{lbresults}\nfrom an earlier run\n\\end{lbresults}\n")
+    (latex-babel-execute-src-block)
+    (should (latex-babel-async-wait 60))
+    (should-not (string-search latex-babel--async-placeholder (buffer-string)))
+    (should (string-search "\\begin{lbresults}\nfrom an earlier run\n\\end{lbresults}"
+                           (buffer-string)))))
+
+(ert-deftest latex-babel-test-regression-async-error-message ()
+  "The message about a failed :async run holds only the child's error.
+The stderr pipe's own status line, \"Process ... finished\", must not
+end up in the message.  Fixed in step 2 of the second
+maintainability review."
+  :expected-result :failed
+  (let ((messages nil))
+    (cl-letf (((symbol-function 'message)
+               (lambda (fmt &rest args)
+                 (when fmt (push (apply #'format fmt args) messages)))))
+      (latex-babel-test-with-buffer
+          (concat latex-babel-test--async-header "(error \"boom\")-!-\n\\end{minted}\n")
+        (latex-babel-execute-src-block)
+        (should (latex-babel-async-wait 60))))
+    (let ((failure (seq-find (lambda (m) (string-search "block failed" m)) messages)))
+      (should failure)
+      (should (string-search "boom" failure))
+      (should-not (string-search "Process latex-babel-async" failure)))))
+
 (provide 'latex-babel-async-test)
 ;;; latex-babel-async-test.el ends here

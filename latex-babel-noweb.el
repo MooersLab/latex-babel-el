@@ -32,9 +32,12 @@
 (require 'ob-ref)
 (require 'latex-babel-parse)
 (require 'latex-babel-project)
+(require 'latex-babel-results)
 
+;; Calling a block, as in <<name()>>, runs it, and running lives in
+;; latex-babel-exec.el, which loads this file.  The one call back is
+;; declared here instead of required, so the load order stays one way.
 (declare-function latex-babel-evaluate-block "latex-babel-exec" (block &optional extra-params))
-(declare-function latex-babel-value-to-string "latex-babel-results" (value))
 
 (defvar latex-babel--noweb-stack nil
   "Names of the noweb references being expanded, to catch cycles.")

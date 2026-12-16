@@ -108,8 +108,6 @@ returns, so that ob-core helpers can read it."
                                  (if name (format " (%s)" name) ""))))))
         (user-error "Evaluation cancelled")))))
 
-;;; Commands
-
 ;;; Running
 
 (defun latex-babel--block-or-error (block)
@@ -268,6 +266,48 @@ when the cache matches."
           (message "latex-babel: %s block finished"
                    (latex-babel-block-lang block)))))))
 
+;;; Inline calls
+
+;;;###autoload
+(defun latex-babel-execute-inline (&optional call)
+  "Run the inline CALL at point and write its value in \\lbresult.
+Return the value."
+  (interactive)
+  (let* ((call (or call (latex-babel-inline-at-point)
+                   (user-error "No \\lbinline call at point")))
+         (block (progn
+                  (unless (latex-babel-inline-lang call)
+                    (user-error "Inline call has no language"))
+                  (latex-babel-inline-to-block call)))
+         (params (latex-babel-process-params block))
+         (value (progn (latex-babel--check-eval block params)
+                       (latex-babel--run block params)))
+         (rp (cdr (assq :result-params params))))
+    (unless (or (member "silent" rp) (member "none" rp))
+      (let ((text (concat "\\lbresult{" (latex-babel-inline-format value params) "}"))
+            (beg (or (latex-babel-inline-result-begin call) (latex-babel-inline-end call)))
+            (end (or (latex-babel-inline-result-end call) (latex-babel-inline-end call))))
+        (save-excursion
+          (delete-region beg end)
+          (goto-char beg)
+          (insert text))))
+    value))
+
+;;;###autoload
+(defun latex-babel-execute-inline-buffer ()
+  "Run every inline call in the buffer, from top to bottom.
+Calls with :eval never or no are skipped.  Return how many ran."
+  (interactive)
+  (let ((count 0))
+    (latex-babel-map-inline-calls
+     (lambda (call)
+       (when (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :eval)
+         (latex-babel-execute-inline call)
+         (setq count (1+ count)))))
+    (when (called-interactively-p 'interactive)
+      (message "latex-babel: ran %d inline calls" count))
+    count))
+
 ;;; Sessions
 
 (defun latex-babel--session-params (block)
@@ -374,7 +414,7 @@ are left with their new results unsaved, for you to review."
                  (list (or (latex-babel-current-file)
                            (user-error "The buffer has no file")))))
         (unsaved nil))
-    (let ((latex-babel--active-master (and (cdr files) (car files))))
+    (let ((latex-babel-active-master (and (cdr files) (car files))))
     (dolist (file files)
       (let* ((open (find-buffer-visiting file))
              (buf (or open (latex-babel-find-file-plain file))))
@@ -406,7 +446,7 @@ are left with their new results unsaved, for you to review."
   (interactive "p")
   (let ((case-fold-search nil))
     (end-of-line)
-    (unless (re-search-forward (latex-babel--begin-regexp) nil t (or n 1))
+    (unless (re-search-forward (latex-babel-begin-regexp) nil t (or n 1))
       (beginning-of-line)
       (user-error "No further source blocks"))
     (beginning-of-line)))
@@ -417,7 +457,7 @@ are left with their new results unsaved, for you to review."
   (interactive "p")
   (let ((case-fold-search nil))
     (beginning-of-line)
-    (unless (re-search-backward (latex-babel--begin-regexp) nil t (or n 1))
+    (unless (re-search-backward (latex-babel-begin-regexp) nil t (or n 1))
       (user-error "No earlier source blocks"))))
 
 (provide 'latex-babel-exec)

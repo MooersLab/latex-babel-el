@@ -12,6 +12,8 @@ Versions follow the phases of `latex-babel-el-plan.org`.
 - Three regression tests cover these fixes.
 - Header arguments are merged in one place, `latex-babel-block-raw-params`, which running, noweb, tangling, weaving and inline calls all use.
 - `latex-babel-map-src-blocks-editing` walks the blocks with markers, so commands that insert results get fresh positions; `latex-babel-execute-buffer` and evaluation before weaving both use it.
+- The load order now goes one way: `latex-babel-execute-inline` and `latex-babel-execute-inline-buffer` moved from latex-babel-inline.el to latex-babel-exec.el, `latex-babel-master-header-args` moved to latex-babel-parse.el, and tangle and weave load exec directly.
+- Names that several files share are public now: `latex-babel-active-master`, `latex-babel-begin-regexp`, `latex-babel-results-line-regexp`, `latex-babel-resolve-include`, `latex-babel-same-file-p`, `latex-babel-source-file` and `latex-babel-inline-to-block`.
 
 ## 0.9.0 (2026-12-14)
 

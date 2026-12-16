@@ -29,18 +29,17 @@
 ;; Values are escaped for LaTeX unless :results raw or latex is given.
 ;; LaTeX reads the code as a macro argument, so a % in the code starts
 ;; a comment; avoid % in inline code.
+;;
+;; This file finds and formats inline calls.  The commands that run
+;; them, `latex-babel-execute-inline' and
+;; `latex-babel-execute-inline-buffer', live in latex-babel-exec.el.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'subr-x)
 (require 'latex-babel-parse)
-
-(declare-function latex-babel-process-params "latex-babel-exec" (block &optional extra-params))
-(declare-function latex-babel--run "latex-babel-exec" (block params))
-(declare-function latex-babel--check-eval "latex-babel-exec" (block params))
-(declare-function latex-babel-value-to-string "latex-babel-results" (value))
-(declare-function latex-babel-escape "latex-babel-results" (text))
+(require 'latex-babel-results)
 
 (defcustom latex-babel-inline-default-header-args ":exports results"
   "Header arguments that every inline call starts with.
@@ -136,7 +135,7 @@ Return a `latex-babel-inline', or nil when the call is malformed."
               (setq found call)))))
       found)))
 
-(defun latex-babel--inline-block (call)
+(defun latex-babel-inline-to-block (call)
   "Return a `latex-babel-block' that stands for the inline CALL."
   (latex-babel-block--create
    :lang (latex-babel-inline-lang call)
@@ -157,31 +156,6 @@ Return a `latex-babel-inline', or nil when the call is malformed."
     (if (or (member "raw" rp) (member "latex" rp))
         text
       (latex-babel-escape text))))
-
-;;;###autoload
-(defun latex-babel-execute-inline (&optional call)
-  "Run the inline CALL at point and write its value in \\lbresult.
-Return the value."
-  (interactive)
-  (let* ((call (or call (latex-babel-inline-at-point)
-                   (user-error "No \\lbinline call at point")))
-         (block (latex-babel--inline-block call))
-         (lang (or (latex-babel-inline-lang call)
-                   (user-error "Inline call has no language")))
-         (params (latex-babel-process-params block))
-         (_ (ignore lang))
-         (_ (latex-babel--check-eval block params))
-         (value (latex-babel--run block params))
-         (rp (cdr (assq :result-params params))))
-    (unless (or (member "silent" rp) (member "none" rp))
-      (let ((text (concat "\\lbresult{" (latex-babel-inline-format value params) "}"))
-            (beg (or (latex-babel-inline-result-begin call) (latex-babel-inline-end call)))
-            (end (or (latex-babel-inline-result-end call) (latex-babel-inline-end call))))
-        (save-excursion
-          (delete-region beg end)
-          (goto-char beg)
-          (insert text))))
-    value))
 
 (defun latex-babel-map-inline-calls (fn)
   "Call FN with each inline call in the buffer, from top to bottom.
@@ -206,22 +180,7 @@ that FN inserts do not leave later positions stale."
 (defun latex-babel-inline-params-raw (call)
   "Return the unprocessed header arguments of the inline CALL.
 They include the file-wide %#+PROPERTY lines."
-  (latex-babel-block-raw-params (latex-babel--inline-block call)))
-
-;;;###autoload
-(defun latex-babel-execute-inline-buffer ()
-  "Run every inline call in the buffer, from top to bottom.
-Calls with :eval never or no are skipped.  Return how many ran."
-  (interactive)
-  (let ((count 0))
-    (latex-babel-map-inline-calls
-     (lambda (call)
-       (when (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :eval)
-         (latex-babel-execute-inline call)
-         (setq count (1+ count)))))
-    (when (called-interactively-p 'interactive)
-      (message "latex-babel: ran %d inline calls" count))
-    count))
+  (latex-babel-block-raw-params (latex-babel-inline-to-block call)))
 
 (provide 'latex-babel-inline)
 ;;; latex-babel-inline.el ends here

@@ -32,14 +32,13 @@
 (require 'subr-x)
 
 (defvar TeX-master)
-(declare-function latex-babel-buffer-header-args "latex-babel-parse" (&optional lang))
 
-(defvar latex-babel--active-master nil
+(defvar latex-babel-active-master nil
   "While latex-babel works through the files of a document, its main file.
 A chapter file without a %!TEX root comment then still knows the main
 file it belongs to.")
 
-(defvar-local latex-babel--source-file nil
+(defvar-local latex-babel-source-file nil
   "In a temporary buffer that holds a file of the document, that file.")
 
 (defcustom latex-babel-project-lookup t
@@ -67,7 +66,7 @@ up in the main file and every file it includes."
 
 (defun latex-babel-current-file ()
   "Return the file held in the current buffer, or nil."
-  (or buffer-file-name latex-babel--source-file))
+  (or buffer-file-name latex-babel-source-file))
 
 (defun latex-babel-master-file (&optional file)
   "Return the absolute name of the main file of the document.
@@ -75,8 +74,8 @@ FILE defaults to the current buffer's file.  Return nil when the
 buffer has no file and names no main file.  The main file is found
 from the buffer-local `TeX-master', from a %!TEX root comment in the
 first lines, or is the file itself."
-  (if (and (null file) latex-babel--active-master)
-      latex-babel--active-master
+  (if (and (null file) latex-babel-active-master)
+      latex-babel-active-master
     (latex-babel--find-master (or file (latex-babel-current-file)))))
 
 (defun latex-babel--find-master (file)
@@ -96,7 +95,7 @@ first lines, or is the file itself."
             (concat full ".tex")
           full)))))
 
-(defun latex-babel--resolve-include (name dir)
+(defun latex-babel-resolve-include (name dir)
   "Return the absolute file name LaTeX would read for NAME in DIR.
 Like LaTeX, add .tex when NAME has no extension."
   (let ((full (expand-file-name name dir)))
@@ -131,7 +130,7 @@ Commands inside comments are skipped.  Names come in buffer order."
 Names are read relative to DIR, the main file's folder, because LaTeX
 reads every file of a document from the folder where it runs."
   (let ((buf (find-buffer-visiting file)))
-    (mapcar (lambda (n) (latex-babel--resolve-include n dir))
+    (mapcar (lambda (n) (latex-babel-resolve-include n dir))
             (if buf
                 (with-current-buffer buf (latex-babel-included-files-in-buffer))
               (with-temp-buffer
@@ -174,7 +173,7 @@ major mode.  Changes to a temporary buffer are not saved."
          (with-temp-buffer
            (insert-file-contents ,f)
            (setq default-directory (file-name-directory ,f))
-           (setq latex-babel--source-file ,f)
+           (setq latex-babel-source-file ,f)
            ,@body)))))
 
 (defun latex-babel-document-directory ()
@@ -197,7 +196,7 @@ without a file uses `default-directory'."
       (user-error "The main file %s does not exist" master))
     (find-file master)))
 
-(defun latex-babel--same-file-p (a b)
+(defun latex-babel-same-file-p (a b)
   "Return non-nil when file names A and B name the same file."
   (and a b (equal (file-truename a) (file-truename b))))
 
@@ -217,9 +216,9 @@ In a document of one file, call FN once in the current buffer."
       (list (funcall fn))
     (let* ((here (latex-babel-current-file))
            (buf (current-buffer))
-           (latex-babel--active-master (latex-babel-master-file)))
+           (latex-babel-active-master (latex-babel-master-file)))
       (mapcar (lambda (file)
-                (if (latex-babel--same-file-p file here)
+                (if (latex-babel-same-file-p file here)
                     (with-current-buffer buf (funcall fn))
                   (latex-babel-with-file-buffer file (funcall fn))))
               (latex-babel-project-files)))))
@@ -230,22 +229,11 @@ Then try the other files of the document in reading order."
   (or (funcall fn)
       (when (latex-babel-project-multi-file-p)
         (let* ((here (latex-babel-current-file))
-               (latex-babel--active-master (latex-babel-master-file)))
+               (latex-babel-active-master (latex-babel-master-file)))
           (cl-some (lambda (file)
-                     (unless (latex-babel--same-file-p file here)
+                     (unless (latex-babel-same-file-p file here)
                        (latex-babel-with-file-buffer file (funcall fn))))
                    (latex-babel-project-files))))))
-
-(defun latex-babel-master-header-args (lang)
-  "Return the %#+PROPERTY header text of the main file, for LANG or none.
-Return nil when the current file is the main file, so a chapter file
-inherits the defaults of its main file and can override them."
-  (let ((here (latex-babel-current-file))
-        (master (and latex-babel-project-lookup (latex-babel-master-file))))
-    (when (and here master (file-readable-p master)
-               (not (latex-babel--same-file-p here master)))
-      (latex-babel-with-file-buffer master
-        (latex-babel-buffer-header-args lang)))))
 
 (provide 'latex-babel-project)
 ;;; latex-babel-project.el ends here

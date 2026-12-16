@@ -44,10 +44,9 @@
 (require 'latex-babel-parse)
 (require 'latex-babel-noweb)
 (require 'latex-babel-inline)
+(require 'latex-babel-exec)
 
-(declare-function latex-babel-execute-src-block "latex-babel-exec" (&optional block force))
 (defvar TeX-command-list)
-(defvar latex-babel-confirm-evaluate)
 (defvar TeX-expand-list)
 
 (defcustom latex-babel-weave-suffix "-woven"
@@ -163,7 +162,7 @@ DIR is the main file's folder, which LaTeX reads names from."
           (unless (save-excursion
                     (goto-char beg)
                     (re-search-backward "\\(?:^\\|[^\\]\\)%" (line-beginning-position) t))
-            (when (member (file-truename (latex-babel--resolve-include name dir))
+            (when (member (file-truename (latex-babel-resolve-include name dir))
                           latex-babel--weave-project-files)
               (goto-char arg-beg)
               (delete-region arg-beg arg-end)
@@ -180,7 +179,7 @@ With EVALUATE, run the blocks first, in a copy of the buffer."
     (with-temp-buffer
       (insert text)
       (setq default-directory dir)
-      (setq latex-babel--source-file file)
+      (setq latex-babel-source-file file)
       (progn
         (when evaluate
           (latex-babel--evaluate-for-export))
@@ -250,7 +249,7 @@ it includes, and return the name of the main file's woven version."
                   (list (latex-babel-current-file))))
          (latex-babel--weave-project-files
           (and (cdr files) (mapcar #'file-truename files)))
-         (latex-babel--active-master (and (cdr files) (car files)))
+         (latex-babel-active-master (and (cdr files) (car files)))
          (here (latex-babel-current-file))
          (buf (current-buffer))
          (all-warnings nil)
@@ -265,7 +264,7 @@ it includes, and return the name of the main file's woven version."
                                     (concat (file-name-nondirectory file) ", " w)
                                   w)
                                 all-warnings))))))
-        (if (latex-babel--same-file-p file here)
+        (if (latex-babel-same-file-p file here)
             (with-current-buffer buf (funcall weave))
           (latex-babel-with-file-buffer file (funcall weave)))
         (push out outs)))

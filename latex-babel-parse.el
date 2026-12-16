@@ -60,7 +60,7 @@ unchanged after it is turned into lower case."
   "^[ \t]*%#\\+\\(name\\|headers?\\):[ \t]*\\(.*?\\)[ \t]*$"
   "Regexp for a %#+name: or %#+header: comment line.")
 
-(defconst latex-babel--results-line-regexp
+(defconst latex-babel-results-line-regexp
   "^[ \t]*%#\\+RESULTS\\(?:\\[\\([^]\n]*\\)\\]\\)?:[ \t]*\\(.*?\\)[ \t]*$"
   "Regexp for a %#+RESULTS: comment line.
 Group 1 is an optional cache hash and group 2 the block name.")
@@ -80,7 +80,7 @@ All positions are buffer positions at the time of parsing."
   body-begin    ; start of the first code line
   body-end)     ; start of the \end line
 
-(defun latex-babel--begin-regexp ()
+(defun latex-babel-begin-regexp ()
   "Return a regexp that matches the \\begin line of any source block."
   (concat "^[ \t]*\\\\begin{"
           (regexp-opt (mapcar #'car latex-babel-src-environments) t)
@@ -124,7 +124,7 @@ for Org text from a Jupyter block shown in a minted org environment."
     (goto-char begin)
     (and (zerop (forward-line -1))
          (let ((case-fold-search t))
-           (looking-at latex-babel--results-line-regexp)))))
+           (looking-at latex-babel-results-line-regexp)))))
 
 (defun latex-babel--parse-block-at-begin ()
   "Parse the source block whose \\begin line the match data describes.
@@ -189,7 +189,7 @@ above the block, on the \\begin or \\end line, or in the body."
                     (zerop (forward-line 1))))
         (end-of-line)
         (let ((case-fold-search nil))
-          (when (re-search-backward (latex-babel--begin-regexp) nil t)
+          (when (re-search-backward (latex-babel-begin-regexp) nil t)
             (goto-char (match-beginning 0))
             (let ((block (latex-babel--parse-block-at-begin)))
               (when (and block
@@ -222,7 +222,7 @@ hand-edited document is never damaged."
         (skip-chars-forward " \t\n")
         (beginning-of-line)
         (let ((case-fold-search t))
-          (when (looking-at latex-babel--results-line-regexp)
+          (when (looking-at latex-babel-results-line-regexp)
             (let ((beg (point))
                   (line-end (line-end-position)))
               (forward-line 1)
@@ -333,6 +333,17 @@ blocks."
         (off (cdr (assq (or context :eval) latex-babel--eval-off-values))))
     (not (member eval-arg off))))
 
+(defun latex-babel-master-header-args (lang)
+  "Return the %#+PROPERTY header text of the main file, for LANG or none.
+Return nil when the current file is the main file, so a chapter file
+inherits the defaults of its main file and can override them."
+  (let ((here (latex-babel-current-file))
+        (master (and latex-babel-project-lookup (latex-babel-master-file))))
+    (when (and here master (file-readable-p master)
+               (not (latex-babel-same-file-p here master)))
+      (latex-babel-with-file-buffer master
+        (latex-babel-buffer-header-args lang)))))
+
 (defun latex-babel-find-file-plain (file)
   "Return a buffer visiting FILE, opened without choosing a major mode.
 When FILE is already visited, return that buffer unchanged.
@@ -352,7 +363,7 @@ batch commands from opening the file at all."
 (defun latex-babel-map-src-blocks (fn)
   "Call FN with each source block in the buffer, from top to bottom.
 Return the list of values that FN returned."
-  (let ((re (latex-babel--begin-regexp))
+  (let ((re (latex-babel-begin-regexp))
         (case-fold-search nil)
         values)
     (save-excursion
@@ -379,7 +390,7 @@ each block is parsed again from its marker just before FN sees it,
 so the positions FN gets are always current."
   (let ((markers (latex-babel-map-src-blocks
                   (lambda (block) (copy-marker (latex-babel-block-begin block)))))
-        (re (latex-babel--begin-regexp))
+        (re (latex-babel-begin-regexp))
         (case-fold-search nil)
         values)
     (unwind-protect

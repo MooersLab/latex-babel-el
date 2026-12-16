@@ -34,6 +34,9 @@
 (require 'latex-babel-parse)
 (require 'latex-babel-project)
 
+;; A reference to a block runs it, and running lives in
+;; latex-babel-exec.el, which loads this file.  The one call back is
+;; declared here instead of required, so the load order stays one way.
 (declare-function latex-babel-evaluate-block "latex-babel-exec" (block &optional extra-params))
 
 (defvar latex-babel--ref-stack nil
@@ -173,7 +176,7 @@ Return (block . BLOCK), (table . ROWS), (results . VALUE), or nil."
         (unless found
           (goto-char (point-min))
           (while (and (not found)
-                      (re-search-forward latex-babel--results-line-regexp nil t))
+                      (re-search-forward latex-babel-results-line-regexp nil t))
             (when (string= (match-string-no-properties 2) name)
               (forward-line 1)
               (setq found (cons 'results (latex-babel-read-results-at-point))))))))

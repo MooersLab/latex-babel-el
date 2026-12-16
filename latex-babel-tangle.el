@@ -39,8 +39,7 @@
 (require 'latex-babel-parse)
 (require 'latex-babel-project)
 (require 'latex-babel-noweb)
-
-(declare-function latex-babel-process-params "latex-babel-exec" (block &optional extra-params))
+(require 'latex-babel-exec)
 
 (defcustom latex-babel-tangle-extensions
   '(("python" . "py") ("R" . "R") ("sh" . "sh") ("bash" . "sh") ("zsh" . "zsh")

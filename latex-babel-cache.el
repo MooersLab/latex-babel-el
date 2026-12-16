@@ -55,7 +55,7 @@ noweb expansion."
         (save-match-data
           (goto-char (car region))
           (let ((case-fold-search t))
-            (when (looking-at latex-babel--results-line-regexp)
+            (when (looking-at latex-babel-results-line-regexp)
               (match-string-no-properties 1))))))))
 
 (defun latex-babel-stored-result (block)

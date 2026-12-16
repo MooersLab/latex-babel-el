@@ -203,5 +203,18 @@ function sees it."
                  (when call (funcall call-fn call)))))))
       (dolist (item items) (set-marker (cdr item) nil)))))
 
+(defun latex-babel-map-src-blocks-editing (fn)
+  "Call FN with each source block in the buffer, letting FN change the buffer.
+Blocks are visited from top to bottom, and the list of FN's values is
+returned.  Use this instead of `latex-babel-map-src-blocks' when FN
+inserts or removes text, for example by writing results.  This is
+`latex-babel-map-executables-editing' with CALL lines left out, so
+the package has one marker-based walker."
+  (let (values)
+    (latex-babel-map-executables-editing
+     (lambda (block) (push (funcall fn block) values))
+     #'ignore)
+    (nreverse values)))
+
 (provide 'latex-babel-call)
 ;;; latex-babel-call.el ends here

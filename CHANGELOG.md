@@ -38,6 +38,7 @@ Fixes from the second maintainability review.
 - One rule, `latex-babel-block-runnable-p`, decides which blocks a buffer-wide run includes, in the `:eval` context for the run commands and the `:export` context for weaving. Weaving now runs `latex-babel-execute-range` (before `latex-babel--execute-range`) with `:export` instead of a loop of its own, and `latex-babel-execute-inline-buffer` takes the context as a third argument. Two tests cover the rule and the shared loop.
 - One core function, `latex-babel-evaluate`, now prepares, checks and runs a block for every command: `C-c C-c`, `:var` references, `%#+CALL:` lines, `\lbinline` and `\lbcall`. It returns a `latex-babel-outcome` with the value, the processed header arguments, the cache hash and whether the value came from the cache. `latex-babel-run-named` returns an outcome too.
 - A `%#+CALL:` line on a `:cache yes` block keeps the hash on its own `%#+RESULTS:` line and does not run the block again while the hash matches, as in Org. Before, it ran the block every time.
+- One marker-based block walker: `latex-babel-map-src-blocks-editing` moved from latex-babel-parse.el to latex-babel-call.el and is now a thin wrapper of `latex-babel-map-executables-editing` that leaves CALL lines out. It still returns the list of its function's values.
 - Five regression tests cover these fixes and a `%#+CALL:` line on a `:cache yes` block, which still runs the block every time. One more test checks that cancelling restores the earlier results. 192 tests.
 
 ## 0.11.0 (2026-12-15)

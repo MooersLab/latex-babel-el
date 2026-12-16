@@ -104,11 +104,24 @@ Like LaTeX, add .tex when NAME has no extension."
         (concat full ".tex")
       full)))
 
+(defun latex-babel-include-regexp ()
+  "Return a regexp for an include command such as \\input{chapter1}.
+The commands come from `latex-babel-include-commands'.  Group 1 is
+the file name between the braces."
+  (concat "\\\\\\(?:" (regexp-opt latex-babel-include-commands) "\\)"
+          "[ \t]*{\\([^}\n]+\\)}"))
+
+(defun latex-babel-commented-out-p (pos)
+  "Return non-nil when an unescaped % comes before POS on its line.
+Such text is a LaTeX comment, so a command there does nothing."
+  (save-excursion
+    (goto-char pos)
+    (re-search-backward "\\(?:^\\|[^\\]\\)%" (line-beginning-position) t)))
+
 (defun latex-babel-included-files-in-buffer ()
   "Return the names written in include commands of the current buffer.
 Commands inside comments are skipped.  Names come in buffer order."
-  (let ((re (concat "\\\\\\(?:" (regexp-opt latex-babel-include-commands) "\\)"
-                    "[ \t]*{\\([^}\n]+\\)}"))
+  (let ((re (latex-babel-include-regexp))
         (case-fold-search nil)
         names)
     (save-excursion
@@ -116,13 +129,8 @@ Commands inside comments are skipped.  Names come in buffer order."
         (widen)
         (goto-char (point-min))
         (while (re-search-forward re nil t)
-          (let ((name (string-trim (match-string-no-properties 1)))
-                (beg (match-beginning 0)))
-            (unless (save-excursion
-                      (goto-char beg)
-                      ;; An unescaped % before the command makes it a comment.
-                      (re-search-backward "\\(?:^\\|[^\\]\\)%" (line-beginning-position) t))
-              (push name names))))))
+          (unless (latex-babel-commented-out-p (match-beginning 0))
+            (push (string-trim (match-string-no-properties 1)) names)))))
     (nreverse names)))
 
 (defun latex-babel--file-includes (file dir)

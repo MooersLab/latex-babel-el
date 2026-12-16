@@ -320,5 +320,34 @@ next blocks and skip them."
       (dolist (v '("3" "2" "42"))
         (should (string-match-p (concat "^" v "$") (buffer-string)))))))
 
+(ert-deftest latex-babel-test-indent-round-trip ()
+  "A block whose first line is indented more than the rest round-trips.
+The parser, the edit buffer and detangle all use the indentation that
+every line shares, so putting the same code back changes nothing."
+  (latex-babel-test-with-buffer
+      (concat "\\begin{lbsrc}{python}\n"
+              "      x = 1\n"
+              "    y = 2\n"
+              "\n"
+              "    \tz = 3-!-\n"
+              "\\end{lbsrc}\n")
+    (let* ((before (buffer-string))
+           (block (latex-babel-block-at-point)))
+      (should (equal (latex-babel-block-body block) "  x = 1\ny = 2\n\n\tz = 3"))
+      (should (equal (latex-babel-common-indent "\t  a\n\t b\n\n\tc") "\t"))
+      ;; Detangle writes the code back the same way.
+      (latex-babel--replace-block-body block (latex-babel-block-body block))
+      (should (equal (buffer-string) before))
+      ;; So does the edit buffer.
+      (goto-char (point-min))
+      (search-forward "y = 2")
+      (let ((doc (current-buffer))
+            (buf (latex-babel-edit-src-block)))
+        (with-current-buffer buf
+          (should (equal (buffer-string) "  x = 1\ny = 2\n\n\tz = 3"))
+          (latex-babel-edit-exit))
+        (with-current-buffer doc
+          (should (equal (buffer-string) before)))))))
+
 (provide 'latex-babel-test)
 ;;; latex-babel-test.el ends here

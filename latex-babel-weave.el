@@ -150,8 +150,7 @@ woven version of that file.")
 Only commands that name a file of the document being woven change.
 DIR is the main file's folder, which LaTeX reads names from."
   (when latex-babel--weave-project-files
-    (let ((re (concat "\\\\\\(?:" (regexp-opt latex-babel-include-commands) "\\)"
-                      "[ \t]*{\\([^}\n]+\\)}"))
+    (let ((re (latex-babel-include-regexp))
           (case-fold-search nil))
       (goto-char (point-min))
       (while (re-search-forward re nil t)
@@ -159,9 +158,7 @@ DIR is the main file's folder, which LaTeX reads names from."
               (beg (match-beginning 0))
               (arg-beg (match-beginning 1))
               (arg-end (match-end 1)))
-          (unless (save-excursion
-                    (goto-char beg)
-                    (re-search-backward "\\(?:^\\|[^\\]\\)%" (line-beginning-position) t))
+          (unless (latex-babel-commented-out-p beg)
             (when (member (file-truename (latex-babel-resolve-include name dir))
                           latex-babel--weave-project-files)
               (goto-char arg-beg)

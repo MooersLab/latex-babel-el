@@ -105,15 +105,21 @@ Return BODY unchanged otherwise."
                value "\n"))
    (t (format "%s" value))))
 
+(defun latex-babel--wrap-env (env arg text)
+  "Return TEXT inside \\begin{ENV} and \\end{ENV}.
+ARG, when non-nil, becomes the first argument, as in
+\\begin{minted}{org}.  Signal a user error when TEXT holds a line
+that would end the environment early and break the document."
+  (when (string-match-p (concat "^[ \t]*\\\\end{" (regexp-quote env) "}") text)
+    (user-error "Result contains \\end{%s}, which would break the document" env))
+  (concat "\\begin{" env "}" (if arg (concat "{" arg "}") "") "\n"
+          (if (string-empty-p text) "" (concat text "\n"))
+          "\\end{" env "}"))
+
 (defun latex-babel-format-verbatim (value)
   "Return VALUE as an environment named by `latex-babel-results-environment'."
-  (let ((env latex-babel-results-environment)
-        (text (latex-babel-value-to-string value)))
-    (when (string-match-p (concat "^[ \t]*\\\\end{" (regexp-quote env) "}") text)
-      (user-error "Result contains \\end{%s}, which would break the document" env))
-    (concat "\\begin{" env "}\n"
-            (if (string-empty-p text) "" (concat text "\n"))
-            "\\end{" env "}")))
+  (latex-babel--wrap-env latex-babel-results-environment nil
+                         (latex-babel-value-to-string value)))
 
 (defun latex-babel--numeric-column-p (rows col)
   "Return non-nil when every cell in column COL of ROWS is a number."
@@ -180,14 +186,9 @@ takes no argument, such as (\"verbatim\" . nil)."
 
 (defun latex-babel-format-org (value)
   "Return VALUE, which is Org text, in `latex-babel-org-results-environment'."
-  (let* ((env (car latex-babel-org-results-environment))
-         (arg (cdr latex-babel-org-results-environment))
-         (text (string-trim-right (latex-babel-value-to-string value))))
-    (when (string-match-p (concat "^[ \t]*\\\\end{" (regexp-quote env) "}") text)
-      (user-error "Result contains \\end{%s}, which would break the document" env))
-    (concat "\\begin{" env "}" (if arg (concat "{" arg "}") "") "\n"
-            (if (string-empty-p text) "" (concat text "\n"))
-            "\\end{" env "}")))
+  (latex-babel--wrap-env (car latex-babel-org-results-environment)
+                         (cdr latex-babel-org-results-environment)
+                         (string-trim-right (latex-babel-value-to-string value))))
 
 (defun latex-babel-format-raw (value)
   "Return VALUE as raw LaTeX between comment fences."

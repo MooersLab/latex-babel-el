@@ -289,20 +289,16 @@ ID is a block name or #N for the Nth block."
 
 (defun latex-babel--replace-block-body (block code)
   "Replace the body of BLOCK in the current buffer with CODE.
-Keep the indentation that the first body line had."
-  (let* ((indent (save-excursion
-                   (goto-char (latex-babel-block-body-begin block))
-                   (if (< (point) (latex-babel-block-body-end block))
-                       (buffer-substring-no-properties
-                        (point) (progn (skip-chars-forward " \t") (point)))
-                     "")))
-         (lines (split-string (string-remove-suffix "\n" code) "\n")))
+Put back the indentation that all body lines shared, as the edit
+buffer does, so code that did not change comes back unchanged."
+  (let ((indent (latex-babel-common-indent
+                 (buffer-substring-no-properties (latex-babel-block-body-begin block)
+                                                 (latex-babel-block-body-end block)))))
     (save-excursion
       (delete-region (latex-babel-block-body-begin block)
                      (latex-babel-block-body-end block))
       (goto-char (latex-babel-block-body-begin block))
-      (insert (mapconcat (lambda (l) (if (string-empty-p l) l (concat indent l)))
-                         lines "\n")
+      (insert (latex-babel-indent-lines (string-remove-suffix "\n" code) indent)
               "\n"))))
 
 ;;;###autoload

@@ -19,7 +19,6 @@
 
 (require 'cl-lib)
 (require 'subr-x)
-(require 'org-macs)
 (require 'ob-core)
 (require 'latex-babel-project)
 
@@ -59,6 +58,10 @@ unchanged after it is turned into lower case."
 (defconst latex-babel--header-line-regexp
   "^[ \t]*%#\\+\\(name\\|headers?\\):[ \t]*\\(.*?\\)[ \t]*$"
   "Regexp for a %#+name: or %#+header: comment line.")
+
+(defconst latex-babel-name-line-regexp
+  "^[ \t]*%#\\+name:[ \t]*\\(.*?\\)[ \t]*$"
+  "Regexp for a %#+name: comment line.  Group 1 is the name.")
 
 (defconst latex-babel-results-line-regexp
   "^[ \t]*%#\\+RESULTS\\(?:\\[\\([^]\n]*\\)\\]\\)?:[ \t]*\\(.*?\\)[ \t]*$"
@@ -165,7 +168,9 @@ the results of the block above."
                         "")))
             (latex-babel-block--create
              :lang lang
-             :body (org-remove-indentation (string-remove-suffix "\n" raw))
+             :body (let ((code (string-remove-suffix "\n" raw)))
+                     (latex-babel-remove-indent
+                      code (latex-babel-common-indent code)))
              :header-string header-string
              :name (and name (not (string-empty-p name)) name)
              :env env
@@ -174,6 +179,41 @@ the results of the block above."
              :end end
              :body-begin body-begin
              :body-end body-end)))))))
+
+;;; Indentation
+
+;; A block's code is often indented to line up with the LaTeX around
+;; it.  The parser removes the indentation that every line shares, and
+;; the edit buffer and detangle put the same indentation back.  These
+;; three functions are the only rule for that, so a block survives a
+;; round trip unchanged.
+
+(defun latex-babel-common-indent (text)
+  "Return the leading whitespace that every non-blank line of TEXT shares.
+Spaces and tabs are compared as written, so the result is a string
+that starts every non-blank line."
+  (let (indent)
+    (dolist (line (split-string text "\n"))
+      (unless (string-blank-p line)
+        (string-match "\\`[ \t]*" line)
+        (let ((this (match-string 0 line)))
+          (setq indent
+                (if (null indent)
+                    this
+                  (let ((n (compare-strings indent nil nil this nil nil)))
+                    (if (eq n t) indent (substring indent 0 (1- (abs n))))))))))
+    (or indent "")))
+
+(defun latex-babel-remove-indent (text indent)
+  "Return TEXT with INDENT removed from the start of each line.
+Blank lines become empty."
+  (mapconcat (lambda (l) (if (string-blank-p l) "" (string-remove-prefix indent l)))
+             (split-string text "\n") "\n"))
+
+(defun latex-babel-indent-lines (text indent)
+  "Return TEXT with INDENT added to the start of each non-blank line."
+  (mapconcat (lambda (l) (if (string-blank-p l) l (concat indent l)))
+             (split-string text "\n") "\n"))
 
 (defun latex-babel-block-at-point ()
   "Return the source block at point as a `latex-babel-block', or nil.
@@ -197,9 +237,10 @@ above the block, on the \\begin or \\end line, or in the body."
                          (<= pos (latex-babel-block-end block)))
                 block))))))))
 
-(defconst latex-babel--single-line-result-regexp
-  "^[ \t]*\\\\\\(?:includegraphics\\|input\\|VerbatimInput\\)\\b"
-  "Regexp for a one-line result such as \\includegraphics{fig.pdf}.")
+(defconst latex-babel-single-line-result-regexp
+  "^[ \t]*\\\\\\(?:includegraphics\\(?:\\[[^]\n]*\\]\\)?\\|input\\|VerbatimInput\\){\\([^}\n]*\\)}"
+  "Regexp for a one-line result such as \\includegraphics{fig.pdf}.
+Group 1 is the file name.")
 
 (defun latex-babel-result-region (block)
   "Return (BEG . END) of the results that belong to BLOCK, or nil.
@@ -240,7 +281,7 @@ hand-edited document is never damaged."
                     (user-error "Results at line %d have no %%#+end_raw_results"
                                 (line-number-at-pos beg)))
                   (cons beg (line-end-position)))
-                 ((looking-at latex-babel--single-line-result-regexp)
+                 ((looking-at latex-babel-single-line-result-regexp)
                   (cons beg (line-end-position)))
                  (t (cons beg line-end)))))))))))
 

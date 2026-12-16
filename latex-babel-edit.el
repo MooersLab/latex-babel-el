@@ -65,22 +65,6 @@ is the indentation that was removed from each body line.")
   :keymap latex-babel-edit-mode-map
   :group 'latex-babel)
 
-(defun latex-babel--common-indent (text)
-  "Return the indentation shared by the start of each non-blank line of TEXT."
-  (let ((indent nil))
-    (dolist (line (split-string text "\n"))
-      (unless (string-blank-p line)
-        (string-match "\\`[ \t]*" line)
-        (let ((this (match-string 0 line)))
-          (setq indent (if (or (null indent) (< (length this) (length indent)))
-                           this indent)))))
-    (or indent "")))
-
-(defun latex-babel--indent-lines (text indent)
-  "Return TEXT with INDENT added to the start of each non-blank line."
-  (mapconcat (lambda (l) (if (string-blank-p l) l (concat indent l)))
-             (split-string text "\n") "\n"))
-
 ;;;###autoload
 (defun latex-babel-edit-src-block ()
   "Edit the code of the source block at point in its language's mode."
@@ -91,7 +75,7 @@ is the indentation that was removed from each body line.")
          (doc (current-buffer))
          (raw (buffer-substring-no-properties (latex-babel-block-body-begin block)
                                               (latex-babel-block-body-end block)))
-         (indent (latex-babel--common-indent raw))
+         (indent (latex-babel-common-indent raw))
          (beg (copy-marker (latex-babel-block-body-begin block)))
          (end (copy-marker (latex-babel-block-body-end block) t))
          (offset (max 0 (- (point) (latex-babel-block-body-begin block))))
@@ -143,7 +127,7 @@ is the indentation that was removed from each body line.")
         (save-excursion
           (let ((new (if (string-empty-p text)
                          ""
-                       (concat (latex-babel--indent-lines text indent) "\n"))))
+                       (concat (latex-babel-indent-lines text indent) "\n"))))
             (unless (equal new (buffer-substring-no-properties beg end))
               (goto-char beg)
               (delete-region beg end)

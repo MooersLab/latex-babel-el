@@ -14,6 +14,8 @@ Versions follow the phases of `latex-babel-el-plan.org`.
 - `latex-babel-map-src-blocks-editing` walks the blocks with markers, so commands that insert results get fresh positions; `latex-babel-execute-buffer` and evaluation before weaving both use it.
 - The load order now goes one way: `latex-babel-execute-inline` and `latex-babel-execute-inline-buffer` moved from latex-babel-inline.el to latex-babel-exec.el, `latex-babel-master-header-args` moved to latex-babel-parse.el, and tangle and weave load exec directly.
 - Names that several files share are public now: `latex-babel-active-master`, `latex-babel-begin-regexp`, `latex-babel-results-line-regexp`, `latex-babel-resolve-include`, `latex-babel-same-file-p`, `latex-babel-source-file` and `latex-babel-inline-to-block`.
+- Regexps that several files used are defined once: `latex-babel-name-line-regexp`, `latex-babel-single-line-result-regexp`, `latex-babel-include-regexp` and `latex-babel-commented-out-p`; the two results formatters share one environment wrapper.
+- One indentation rule: the parser, the edit buffer and detangle all use the indentation that every body line shares (`latex-babel-common-indent`). Detangle used the first line's indentation before, so a block whose first line was indented more than the rest came back changed.
 
 ## 0.9.0 (2026-12-14)
 

@@ -42,10 +42,6 @@
 (defvar latex-babel--ref-stack nil
   "Names of the references being resolved, to catch cycles.")
 
-(defconst latex-babel--name-line-regexp
-  "^[ \t]*%#\\+name:[ \t]*\\(.*?\\)[ \t]*$"
-  "Regexp for a %#+name: comment line.")
-
 ;;; Reading a tabular
 
 (defun latex-babel--strip-cell (cell)
@@ -118,7 +114,7 @@ is one."
   (save-excursion
     (let ((case-fold-search nil))
       (cond
-       ((looking-at "^[ \t]*\\\\\\(?:includegraphics\\(?:\\[[^]\n]*\\]\\)?\\|input\\|VerbatimInput\\){\\([^}\n]*\\)}")
+       ((looking-at latex-babel-single-line-result-regexp)
         (match-string-no-properties 1))
        ((looking-at "^[ \t]*%#\\+begin_raw_results[ \t]*$")
         (let ((start (progn (forward-line 1) (point))))
@@ -159,7 +155,7 @@ Return (block . BLOCK), (table . ROWS), (results . VALUE), or nil."
         (goto-char (point-min))
         ;; A %#+name: line above a source block or a tabular.
         (while (and (not found)
-                    (re-search-forward latex-babel--name-line-regexp nil t))
+                    (re-search-forward latex-babel-name-line-regexp nil t))
           (when (string= (match-string-no-properties 1) name)
             (forward-line 1)
             (while (looking-at "^[ \t]*%#\\+\\(?:name\\|headers?\\|caption\\|label\\):")

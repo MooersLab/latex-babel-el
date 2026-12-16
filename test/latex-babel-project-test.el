@@ -228,5 +228,43 @@ folder are killed afterward, and the folder is deleted."
       (with-current-buffer (find-buffer-visiting (expand-file-name "ch/two.tex" dir))
         (should (string-match-p "echo TWO" (buffer-string)))))))
 
+;;; Lookup cache
+
+(ert-deftest latex-babel-test-lookup-cache-reuses-and-refreshes ()
+  "Inside one command a file is read from disk once, until it changes.
+After the file changes on disk, the next read returns the new text, so
+the cache never serves old text.  Outside a command nothing is kept."
+  (latex-babel-test-with-project (list (cons "ch.tex" "old text\n"))
+    (let ((file (expand-file-name "ch.tex" dir)))
+      (should-not latex-babel--lookup-cache)
+      (latex-babel-with-lookup-cache
+        (let ((first (latex-babel--file-text file)))
+          (should (equal first "old text\n"))
+          ;; A second read is the same string object: it came from the cache.
+          (should (eq first (latex-babel--file-text file)))
+          ;; Nested commands share the cache.
+          (latex-babel-with-lookup-cache
+            (should (eq first (latex-babel--file-text file))))
+          (with-temp-file file (insert "new and longer text\n"))
+          (should (equal (latex-babel--file-text file) "new and longer text\n"))
+          (should (equal (latex-babel-with-file-buffer file (buffer-string))
+                         "new and longer text\n"))))
+      (should-not latex-babel--lookup-cache))))
+
+(ert-deftest latex-babel-test-lookup-cache-sees-buffer-edits ()
+  "An open main file that is edited during a command is read again.
+The chapter then inherits the main file's new %#+PROPERTY line."
+  (latex-babel-test-with-project
+      (list (cons "main.tex" "%#+PROPERTY: header-args :session one\n\\input{ch}\n")
+            (cons "ch.tex" "%!TEX root = main.tex\nText.\n"))
+    (let ((main (latex-babel-test--open "main.tex")))
+      (with-current-buffer (latex-babel-test--open "ch.tex")
+        (latex-babel-with-lookup-cache
+          (should (string-match-p ":session one" (latex-babel-master-header-args nil)))
+          (with-current-buffer main
+            (goto-char (point-min))
+            (insert "%#+PROPERTY: header-args :session two\n"))
+          (should (string-match-p ":session two" (latex-babel-master-header-args nil))))))))
+
 (provide 'latex-babel-project-test)
 ;;; latex-babel-project-test.el ends here

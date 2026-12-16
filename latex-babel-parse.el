@@ -382,8 +382,12 @@ inherits the defaults of its main file and can override them."
         (master (and latex-babel-project-lookup (latex-babel-master-file))))
     (when (and here master (file-readable-p master)
                (not (latex-babel-same-file-p here master)))
-      (latex-babel-with-file-buffer master
-        (latex-babel-buffer-header-args lang)))))
+      (latex-babel--cached
+       (list 'header-args (expand-file-name master) lang
+             (latex-babel--file-version master))
+       (lambda ()
+         (latex-babel-with-file-buffer master
+           (latex-babel-buffer-header-args lang)))))))
 
 (defun latex-babel-find-file-plain (file)
   "Return a buffer visiting FILE, opened without choosing a major mode.

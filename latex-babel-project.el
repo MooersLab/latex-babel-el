@@ -53,6 +53,69 @@ up in the main file and every file it includes."
   :type '(repeat string)
   :group 'latex-babel)
 
+;;; Lookup cache
+
+;; One command can look at the same chapter file hundreds of times: once
+;; per block for the main file's %#+PROPERTY lines, and once per noweb
+;; or :var reference for the list of files.  The cache keeps what was
+;; read from disk for the length of one command, like keeping a book
+;; open on the desk instead of fetching it from the shelf each time.
+;;
+;; Every entry is keyed by the file's modification time and size, or,
+;; for a file open in a buffer, by that buffer's edit counter.  A file
+;; that changes during the command therefore gets a new key and is
+;; read again, so the cache never serves old text.
+
+(defvar latex-babel--lookup-cache nil
+  "Hash table of file text and lookups for the command that is running.
+nil outside `latex-babel-with-lookup-cache', which turns caching off.")
+
+(defmacro latex-babel-with-lookup-cache (&rest body)
+  "Run BODY with the multi-file lookup cache on.
+An enclosing call's cache is reused, so nested commands share it.
+The cache is dropped when the outermost BODY returns."
+  (declare (indent 0) (debug t))
+  `(let ((latex-babel--lookup-cache
+          (or latex-babel--lookup-cache (make-hash-table :test #'equal))))
+     ,@body))
+
+(defun latex-babel--cached (key fn)
+  "Return the cached value for KEY, calling FN to make it on a miss.
+Without an active cache, just call FN."
+  (if (not latex-babel--lookup-cache)
+      (funcall fn)
+    (let ((hit (gethash key latex-babel--lookup-cache 'latex-babel--miss)))
+      (if (eq hit 'latex-babel--miss)
+          (puthash key (funcall fn) latex-babel--lookup-cache)
+        hit))))
+
+(defun latex-babel--file-version (file)
+  "Return a stamp of FILE that is new whenever its text may differ.
+For a file open in a buffer it is that buffer's edit counter;
+otherwise the file's modification time and size on disk."
+  (let ((buf (find-buffer-visiting file)))
+    (if buf
+        (list 'buffer buf (buffer-chars-modified-tick buf))
+      (let ((attrs (file-attributes file)))
+        (list 'disk
+              (and attrs (file-attribute-modification-time attrs))
+              (and attrs (file-attribute-size attrs)))))))
+
+(defun latex-babel--truename (file)
+  "Return `file-truename' of FILE, cached for one command.
+Resolving links touches the disk, and a large document asks for the
+same few names thousands of times."
+  (latex-babel--cached (list 'truename file) (lambda () (file-truename file))))
+
+(defun latex-babel--file-text (file)
+  "Return the text of FILE as stored on disk, cached for one command."
+  (latex-babel--cached
+   (list 'text (expand-file-name file) (latex-babel--file-version file))
+   (lambda ()
+     (with-temp-buffer
+       (insert-file-contents file)
+       (buffer-substring-no-properties (point-min) (point-max))))))
+
 (defun latex-babel--root-comment ()
   "Return the file named by a %!TEX root comment, or nil."
   (save-excursion
@@ -137,13 +200,16 @@ Commands inside comments are skipped.  Names come in buffer order."
   "Return the absolute names of the files that FILE includes.
 Names are read relative to DIR, the main file's folder, because LaTeX
 reads every file of a document from the folder where it runs."
-  (let ((buf (find-buffer-visiting file)))
-    (mapcar (lambda (n) (latex-babel-resolve-include n dir))
-            (if buf
-                (with-current-buffer buf (latex-babel-included-files-in-buffer))
-              (with-temp-buffer
-                (insert-file-contents file)
-                (latex-babel-included-files-in-buffer))))))
+  (latex-babel--cached
+   (list 'includes (expand-file-name file) dir (latex-babel--file-version file))
+   (lambda ()
+     (let ((buf (find-buffer-visiting file)))
+       (mapcar (lambda (n) (latex-babel-resolve-include n dir))
+               (if buf
+                   (with-current-buffer buf (latex-babel-included-files-in-buffer))
+                 (with-temp-buffer
+                   (insert (latex-babel--file-text file))
+                   (latex-babel-included-files-in-buffer))))))))
 
 (defun latex-babel-project-files (&optional master)
   "Return every file of the document whose main file is MASTER.
@@ -157,7 +223,7 @@ or through others, is listed once."
          (seen nil)
          (out nil))
     (cl-labels ((walk (file)
-                  (let ((key (file-truename file)))
+                  (let ((key (latex-babel--truename file)))
                     (when (and (file-readable-p file) (not (member key seen)))
                       (push key seen)
                       (push file out)
@@ -179,7 +245,7 @@ major mode.  Changes to a temporary buffer are not saved."
        (if ,b
            (with-current-buffer ,b ,@body)
          (with-temp-buffer
-           (insert-file-contents ,f)
+           (insert (latex-babel--file-text ,f))
            (setq default-directory (file-name-directory ,f))
            (setq latex-babel-source-file ,f)
            ,@body)))))
@@ -206,7 +272,7 @@ without a file uses `default-directory'."
 
 (defun latex-babel-same-file-p (a b)
   "Return non-nil when file names A and B name the same file."
-  (and a b (equal (file-truename a) (file-truename b))))
+  (and a b (equal (latex-babel--truename a) (latex-babel--truename b))))
 
 (defun latex-babel-project-multi-file-p ()
   "Return non-nil when the current buffer belongs to a document of several files."

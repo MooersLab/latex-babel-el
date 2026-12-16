@@ -153,20 +153,21 @@ ARG is passed on to the fallback command as its prefix argument."
 The expanded code appears in a separate buffer in the block's language
 mode, as with `org-babel-expand-src-block'."
   (interactive)
-  (let* ((block (or (latex-babel-block-at-point)
-                    (user-error "No source block at point")))
-         (lang (latex-babel-block-lang block))
-         (params (latex-babel-process-params block))
-         (body (latex-babel-block-expanded-body block params :eval))
-         (buf (get-buffer-create "*latex-babel expanded*")))
-    (with-current-buffer buf
-      (let ((inhibit-read-only t))
-        (erase-buffer)
-        (insert body)
-        (let ((mode (and lang (org-src-get-lang-mode lang))))
-          (when (fboundp mode) (delay-mode-hooks (funcall mode))))
-        (goto-char (point-min))))
-    (pop-to-buffer buf)))
+  (latex-babel-with-lookup-cache
+   (let* ((block (or (latex-babel-block-at-point)
+                     (user-error "No source block at point")))
+          (lang (latex-babel-block-lang block))
+          (params (latex-babel-process-params block))
+          (body (latex-babel-block-expanded-body block params :eval))
+          (buf (get-buffer-create "*latex-babel expanded*")))
+     (with-current-buffer buf
+       (let ((inhibit-read-only t))
+         (erase-buffer)
+         (insert body)
+         (let ((mode (and lang (org-src-get-lang-mode lang))))
+           (when (fboundp mode) (delay-mode-hooks (funcall mode))))
+         (goto-char (point-min))))
+     (pop-to-buffer buf))))
 
 (provide 'latex-babel)
 ;;; latex-babel.el ends here

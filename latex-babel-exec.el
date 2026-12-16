@@ -248,23 +248,24 @@ stored results still match the code and its inputs.  FORCE, or a
 prefix argument when called interactively, runs the block even
 when the cache matches."
   (interactive (list nil current-prefix-arg))
-  (let* ((block (latex-babel--block-or-error block))
-         (latex-babel--document-directory (latex-babel-document-directory))
-         (params (latex-babel--prepare-params block nil))
-         (hash (and (latex-babel-cache-p params)
-                    (latex-babel-block-hash
-                     block params
-                     (latex-babel-block-expanded-body block params :eval))))
-         (hit (and (not force) (latex-babel-cache-hit block params hash))))
-    (if hit
-        (progn
-          (message "latex-babel: results are up to date (cached)")
-          (cdr hit))
-      (latex-babel--check-eval block params)
-      (let ((result (latex-babel--run block params)))
-        (prog1 (latex-babel-insert-result result params block hash)
-          (message "latex-babel: %s block finished"
-                   (latex-babel-block-lang block)))))))
+  (latex-babel-with-lookup-cache
+   (let* ((block (latex-babel--block-or-error block))
+          (latex-babel--document-directory (latex-babel-document-directory))
+          (params (latex-babel--prepare-params block nil))
+          (hash (and (latex-babel-cache-p params)
+                     (latex-babel-block-hash
+                      block params
+                      (latex-babel-block-expanded-body block params :eval))))
+          (hit (and (not force) (latex-babel-cache-hit block params hash))))
+     (if hit
+         (progn
+           (message "latex-babel: results are up to date (cached)")
+           (cdr hit))
+       (latex-babel--check-eval block params)
+       (let ((result (latex-babel--run block params)))
+         (prog1 (latex-babel-insert-result result params block hash)
+           (message "latex-babel: %s block finished"
+                    (latex-babel-block-lang block))))))))
 
 ;;; Inline calls
 
@@ -273,40 +274,42 @@ when the cache matches."
   "Run the inline CALL at point and write its value in \\lbresult.
 Return the value."
   (interactive)
-  (let* ((call (or call (latex-babel-inline-at-point)
-                   (user-error "No \\lbinline call at point")))
-         (block (progn
-                  (unless (latex-babel-inline-lang call)
-                    (user-error "Inline call has no language"))
-                  (latex-babel-inline-to-block call)))
-         (params (latex-babel-process-params block))
-         (value (progn (latex-babel--check-eval block params)
-                       (latex-babel--run block params)))
-         (rp (cdr (assq :result-params params))))
-    (unless (or (member "silent" rp) (member "none" rp))
-      (let ((text (concat "\\lbresult{" (latex-babel-inline-format value params) "}"))
-            (beg (or (latex-babel-inline-result-begin call) (latex-babel-inline-end call)))
-            (end (or (latex-babel-inline-result-end call) (latex-babel-inline-end call))))
-        (save-excursion
-          (delete-region beg end)
-          (goto-char beg)
-          (insert text))))
-    value))
+  (latex-babel-with-lookup-cache
+   (let* ((call (or call (latex-babel-inline-at-point)
+                    (user-error "No \\lbinline call at point")))
+          (block (progn
+                   (unless (latex-babel-inline-lang call)
+                     (user-error "Inline call has no language"))
+                   (latex-babel-inline-to-block call)))
+          (params (latex-babel-process-params block))
+          (value (progn (latex-babel--check-eval block params)
+                        (latex-babel--run block params)))
+          (rp (cdr (assq :result-params params))))
+     (unless (or (member "silent" rp) (member "none" rp))
+       (let ((text (concat "\\lbresult{" (latex-babel-inline-format value params) "}"))
+             (beg (or (latex-babel-inline-result-begin call) (latex-babel-inline-end call)))
+             (end (or (latex-babel-inline-result-end call) (latex-babel-inline-end call))))
+         (save-excursion
+           (delete-region beg end)
+           (goto-char beg)
+           (insert text))))
+     value)))
 
 ;;;###autoload
 (defun latex-babel-execute-inline-buffer ()
   "Run every inline call in the buffer, from top to bottom.
 Calls with :eval never or no are skipped.  Return how many ran."
   (interactive)
-  (let ((count 0))
-    (latex-babel-map-inline-calls
-     (lambda (call)
-       (when (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :eval)
-         (latex-babel-execute-inline call)
-         (setq count (1+ count)))))
-    (when (called-interactively-p 'interactive)
-      (message "latex-babel: ran %d inline calls" count))
-    count))
+  (latex-babel-with-lookup-cache
+   (let ((count 0))
+     (latex-babel-map-inline-calls
+      (lambda (call)
+        (when (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :eval)
+          (latex-babel-execute-inline call)
+          (setq count (1+ count)))))
+     (when (called-interactively-p 'interactive)
+       (message "latex-babel: ran %d inline calls" count))
+     count)))
 
 ;;; Sessions
 
@@ -369,19 +372,20 @@ argument, first load the block's :var values into the session."
   "Send the body of the source block at point to its session.
 The code runs in the session buffer and no results are inserted."
   (interactive)
-  (let* ((block (latex-babel--block-or-error nil))
-         (lang (latex-babel-block-lang block))
-         (_ (latex-babel--executor lang))
-         (params (latex-babel--session-params block))
-         (cmd (intern (concat "org-babel-load-session:" lang))))
-    (unless (fboundp cmd)
-      (user-error "The %s backend cannot load code into a session" lang))
-    (latex-babel--check-eval block params)
-    (let ((buf (funcall cmd (cdr (assq :session params))
-                        (latex-babel-block-expanded-body block params :eval)
-                        params)))
-      (when (and buf (get-buffer buf))
-        (display-buffer buf)))))
+  (latex-babel-with-lookup-cache
+   (let* ((block (latex-babel--block-or-error nil))
+          (lang (latex-babel-block-lang block))
+          (_ (latex-babel--executor lang))
+          (params (latex-babel--session-params block))
+          (cmd (intern (concat "org-babel-load-session:" lang))))
+     (unless (fboundp cmd)
+       (user-error "The %s backend cannot load code into a session" lang))
+     (latex-babel--check-eval block params)
+     (let ((buf (funcall cmd (cdr (assq :session params))
+                         (latex-babel-block-expanded-body block params :eval)
+                         params)))
+       (when (and buf (get-buffer buf))
+         (display-buffer buf))))))
 
 ;;;###autoload
 (defun latex-babel-execute-buffer ()
@@ -390,16 +394,17 @@ Then run every inline \\lbinline call, also from top to bottom.
 Blocks and inline calls with :eval never or no are skipped, whether
 the value is set on them or in a %#+PROPERTY line."
   (interactive)
-  (let ((count 0))
-    (latex-babel-map-src-blocks-editing
-     (lambda (block)
-       ;; Read :eval with the file-wide %#+PROPERTY lines merged in,
-       ;; so a document-wide :eval never skips the block.
-       (when (latex-babel-eval-allowed-p (latex-babel-block-raw-params block) :eval)
-         (latex-babel-execute-src-block block)
-         (setq count (1+ count)))))
-    (setq count (+ count (latex-babel-execute-inline-buffer)))
-    (message "latex-babel: ran %d blocks and inline calls" count)))
+  (latex-babel-with-lookup-cache
+   (let ((count 0))
+     (latex-babel-map-src-blocks-editing
+      (lambda (block)
+        ;; Read :eval with the file-wide %#+PROPERTY lines merged in,
+        ;; so a document-wide :eval never skips the block.
+        (when (latex-babel-eval-allowed-p (latex-babel-block-raw-params block) :eval)
+          (latex-babel-execute-src-block block)
+          (setq count (1+ count)))))
+     (setq count (+ count (latex-babel-execute-inline-buffer)))
+     (message "latex-babel: ran %d blocks and inline calls" count))))
 
 ;;;###autoload
 (defun latex-babel-execute-project ()
@@ -409,26 +414,27 @@ that later chapters read with :var are fresh.  Files that were not
 open are opened, saved and closed again; files that were already open
 are left with their new results unsaved, for you to review."
   (interactive)
-  (let ((files (if (latex-babel-project-multi-file-p)
-                   (latex-babel-project-files)
-                 (list (or (latex-babel-current-file)
-                           (user-error "The buffer has no file")))))
-        (unsaved nil))
-    (let ((latex-babel-active-master (and (cdr files) (car files))))
-    (dolist (file files)
-      (let* ((open (find-buffer-visiting file))
-             (buf (or open (latex-babel-find-file-plain file))))
-        (with-current-buffer buf
-          (latex-babel-execute-buffer)
-          (cond
-           ((not open) (save-buffer) (kill-buffer buf))
-           ((buffer-modified-p) (push (buffer-name) unsaved)))))))
-    (message "latex-babel: ran %d file%s%s" (length files)
-             (if (= (length files) 1) "" "s")
-             (if unsaved
-                 (concat "; unsaved: " (string-join (nreverse unsaved) ", "))
-               ""))
-    (length files)))
+  (latex-babel-with-lookup-cache
+   (let ((files (if (latex-babel-project-multi-file-p)
+                    (latex-babel-project-files)
+                  (list (or (latex-babel-current-file)
+                            (user-error "The buffer has no file")))))
+         (unsaved nil))
+     (let ((latex-babel-active-master (and (cdr files) (car files))))
+       (dolist (file files)
+         (let* ((open (find-buffer-visiting file))
+                (buf (or open (latex-babel-find-file-plain file))))
+           (with-current-buffer buf
+             (latex-babel-execute-buffer)
+             (cond
+              ((not open) (save-buffer) (kill-buffer buf))
+              ((buffer-modified-p) (push (buffer-name) unsaved)))))))
+     (message "latex-babel: ran %d file%s%s" (length files)
+              (if (= (length files) 1) "" "s")
+              (if unsaved
+                  (concat "; unsaved: " (string-join (nreverse unsaved) ", "))
+                ""))
+     (length files))))
 
 ;;;###autoload
 (defun latex-babel-remove-result (&optional block)

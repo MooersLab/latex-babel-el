@@ -238,42 +238,43 @@ With EVALUATE, or a prefix argument, or when
 In a document of several files, weave the main file and every file
 it includes, and return the name of the main file's woven version."
   (interactive "P")
-  (unless (latex-babel-current-file)
-    (user-error "Save the document to a file before weaving"))
-  (let* ((evaluate (or evaluate latex-babel-weave-evaluate))
-         (files (if (latex-babel-project-multi-file-p)
-                    (latex-babel-project-files)
-                  (list (latex-babel-current-file))))
-         (latex-babel--weave-project-files
-          (and (cdr files) (mapcar #'file-truename files)))
-         (latex-babel-active-master (and (cdr files) (car files)))
-         (here (latex-babel-current-file))
-         (buf (current-buffer))
-         (all-warnings nil)
-         (outs nil))
-    (dolist (file files)
-      (let* ((out (latex-babel-woven-file-name file))
-             (weave (lambda ()
-                      (let ((text (latex-babel-weave-string evaluate)))
-                        (with-temp-file out (insert text))
-                        (dolist (w latex-babel-weave-warnings)
-                          (push (if (cdr files)
-                                    (concat (file-name-nondirectory file) ", " w)
-                                  w)
-                                all-warnings))))))
-        (if (latex-babel-same-file-p file here)
-            (with-current-buffer buf (funcall weave))
-          (latex-babel-with-file-buffer file (funcall weave)))
-        (push out outs)))
-    (setq latex-babel-weave-warnings (nreverse all-warnings))
-    (if latex-babel-weave-warnings
-        (display-warning 'latex-babel
-                         (concat "Weave warnings:\n"
-                                 (mapconcat #'identity latex-babel-weave-warnings "\n"))
-                         :warning)
-      (message "latex-babel: wrote %s"
-               (mapconcat #'file-name-nondirectory (reverse outs) ", ")))
-    (car (last outs))))
+  (latex-babel-with-lookup-cache
+   (unless (latex-babel-current-file)
+     (user-error "Save the document to a file before weaving"))
+   (let* ((evaluate (or evaluate latex-babel-weave-evaluate))
+          (files (if (latex-babel-project-multi-file-p)
+                     (latex-babel-project-files)
+                   (list (latex-babel-current-file))))
+          (latex-babel--weave-project-files
+           (and (cdr files) (mapcar #'file-truename files)))
+          (latex-babel-active-master (and (cdr files) (car files)))
+          (here (latex-babel-current-file))
+          (buf (current-buffer))
+          (all-warnings nil)
+          (outs nil))
+     (dolist (file files)
+       (let* ((out (latex-babel-woven-file-name file))
+              (weave (lambda ()
+                       (let ((text (latex-babel-weave-string evaluate)))
+                         (with-temp-file out (insert text))
+                         (dolist (w latex-babel-weave-warnings)
+                           (push (if (cdr files)
+                                     (concat (file-name-nondirectory file) ", " w)
+                                   w)
+                                 all-warnings))))))
+         (if (latex-babel-same-file-p file here)
+             (with-current-buffer buf (funcall weave))
+           (latex-babel-with-file-buffer file (funcall weave)))
+         (push out outs)))
+     (setq latex-babel-weave-warnings (nreverse all-warnings))
+     (if latex-babel-weave-warnings
+         (display-warning 'latex-babel
+                          (concat "Weave warnings:\n"
+                                  (mapconcat #'identity latex-babel-weave-warnings "\n"))
+                          :warning)
+       (message "latex-babel: wrote %s"
+                (mapconcat #'file-name-nondirectory (reverse outs) ", ")))
+     (car (last outs)))))
 
 ;;;###autoload
 (defun latex-babel-weave-file (file &optional evaluate)

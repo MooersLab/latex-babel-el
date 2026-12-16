@@ -245,10 +245,11 @@ that go to it.  Return the list of files written."
   (interactive
    (list (when current-prefix-arg
            (read-file-name "Tangle only to file: "))))
-  (let ((written (latex-babel--write-tangled (latex-babel--tangle-pieces only-file))))
-    (when (called-interactively-p 'interactive)
-      (latex-babel--report-tangled written))
-    written))
+  (latex-babel-with-lookup-cache
+   (let ((written (latex-babel--write-tangled (latex-babel--tangle-pieces only-file))))
+     (when (called-interactively-p 'interactive)
+       (latex-babel--report-tangled written))
+     written)))
 
 ;;;###autoload
 (defun latex-babel-tangle-project (&optional only-file)
@@ -259,13 +260,14 @@ ask for ONLY-FILE.  Return the list of files written."
   (interactive
    (list (when current-prefix-arg
            (read-file-name "Tangle only to file: "))))
-  (let ((written (latex-babel--write-tangled
-                  (apply #'append
-                         (latex-babel-project-map
-                          (lambda () (latex-babel--tangle-pieces only-file)))))))
-    (when (called-interactively-p 'interactive)
-      (latex-babel--report-tangled written))
-    written))
+  (latex-babel-with-lookup-cache
+   (let ((written (latex-babel--write-tangled
+                   (apply #'append
+                          (latex-babel-project-map
+                           (lambda () (latex-babel--tangle-pieces only-file)))))))
+     (when (called-interactively-p 'interactive)
+       (latex-babel--report-tangled written))
+     written)))
 
 ;;;###autoload
 (defun latex-babel-tangle-file (file)
@@ -308,34 +310,35 @@ The file must have been tangled with :comments link.  Each block
 between a begin and an end comment replaces the body of the block
 that the comment names.  Return the number of blocks updated."
   (interactive)
-  (let ((dir default-directory)
-        (pieces nil))
-    (save-excursion
-      (goto-char (point-min))
-      (while (re-search-forward latex-babel--link-regexp nil t)
-        (when (equal (match-string 1) "begin")
-          (let ((doc (match-string-no-properties 2))
-                (id (match-string-no-properties 3))
-                (start (line-beginning-position 2)))
-            (unless (re-search-forward latex-babel--link-regexp nil t)
-              (user-error "No end comment for block %s" id))
-            (unless (and (equal (match-string 1) "end")
-                         (equal (match-string 3) id))
-              (user-error "Begin and end comments do not match for block %s" id))
-            (push (list (expand-file-name doc dir) id
-                        (buffer-substring-no-properties start (line-beginning-position)))
-                  pieces)))))
-    (setq pieces (nreverse pieces))
-    (dolist (piece pieces)
-      (pcase-let ((`(,doc ,id ,code) piece))
-        (with-current-buffer (latex-babel-find-file-plain doc)
-          (let ((block (or (latex-babel--find-block-by-id id)
-                           (user-error "No block %s in %s" id doc))))
-            (latex-babel--replace-block-body block code)))))
-    (when (called-interactively-p 'interactive)
-      (message "latex-babel: copied %d block%s back; save the document to keep them"
-               (length pieces) (if (= (length pieces) 1) "" "s")))
-    (length pieces)))
+  (latex-babel-with-lookup-cache
+   (let ((dir default-directory)
+         (pieces nil))
+     (save-excursion
+       (goto-char (point-min))
+       (while (re-search-forward latex-babel--link-regexp nil t)
+         (when (equal (match-string 1) "begin")
+           (let ((doc (match-string-no-properties 2))
+                 (id (match-string-no-properties 3))
+                 (start (line-beginning-position 2)))
+             (unless (re-search-forward latex-babel--link-regexp nil t)
+               (user-error "No end comment for block %s" id))
+             (unless (and (equal (match-string 1) "end")
+                          (equal (match-string 3) id))
+               (user-error "Begin and end comments do not match for block %s" id))
+             (push (list (expand-file-name doc dir) id
+                         (buffer-substring-no-properties start (line-beginning-position)))
+                   pieces)))))
+     (setq pieces (nreverse pieces))
+     (dolist (piece pieces)
+       (pcase-let ((`(,doc ,id ,code) piece))
+         (with-current-buffer (latex-babel-find-file-plain doc)
+           (let ((block (or (latex-babel--find-block-by-id id)
+                            (user-error "No block %s in %s" id doc))))
+             (latex-babel--replace-block-body block code)))))
+     (when (called-interactively-p 'interactive)
+       (message "latex-babel: copied %d block%s back; save the document to keep them"
+                (length pieces) (if (= (length pieces) 1) "" "s")))
+     (length pieces))))
 
 (provide 'latex-babel-tangle)
 ;;; latex-babel-tangle.el ends here

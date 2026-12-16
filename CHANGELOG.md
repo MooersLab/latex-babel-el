@@ -3,7 +3,7 @@
 All notable changes to latex-babel-el are listed here.
 Versions follow the phases of `latex-babel-el-plan.org`.
 
-## Unreleased
+## 0.10.0 (2026-12-15)
 
 - Inline `\lbinline` calls now run from top to bottom, so a call in a `:session` can use what an earlier call set up.
 - `latex-babel-execute-buffer` skips blocks whose `:eval never` or `:eval no` comes from a `%#+PROPERTY` line, instead of stopping with an error.

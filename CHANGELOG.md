@@ -5,7 +5,17 @@ Versions follow the phases of `latex-babel-el-plan.org`.
 
 ## Unreleased
 
-Phase 10: nine more org-babel features that fit without a phase of their own. `:async` is still left for later.
+`:async`, the tenth missing org-babel feature.
+
+- A block with `:async yes` runs in a child Emacs (`emacs -Q --batch`) started by `latex-babel-async-start`, so Emacs stays free while it runs. A placeholder stands in its results until the child is done, and then the results are written in the usual way, with `:cache`, `:post`, `:file` and `:file-mode` applied. A marker finds the block again, so edits made while it runs are kept. An error in the block removes the placeholder and shows the message. New file latex-babel-async.el.
+- The child gets this Emacs's `load-path` and the variables in `latex-babel-async-variables`; `latex-babel-async-emacs` picks another Emacs program.
+- Blocks with a `:session`, Jupyter blocks and blocks whose header arguments cannot be printed still run synchronously, with a message that says why. This is the opposite of Org, whose `:async` runs sessions in the background, because a child Emacs cannot reach a session in this Emacs.
+- Weaving and `latex-babel-execute-project` bind `latex-babel--force-sync`, so they still get every result before they write a file.
+- `latex-babel-async-cancel` (`C-c , K`) stops running blocks, and `latex-babel-async-wait` waits for them in batch scripts and tests.
+- `latex-babel--run-direct` was split so that `latex-babel--finish-direct` turns a raw value into results in both paths.
+- New test file test/latex-babel-async-test.el with 10 tests; the Makefile runs it and byte-compiles latex-babel-async.el.
+
+Phase 10: nine more org-babel features that fit without a phase of their own.
 
 - `:file-mode` sets the permissions of a `:file` result. It takes Org's `(identity #o755)`, `o755`, `#o755`, or a bare `755`, which Org reads as a decimal number that is no file mode and latex-babel reads as octal (`latex-babel-file-mode-value`).
 - `:results drawer` writes raw fences, as `:results raw` does, because LaTeX has no drawers.

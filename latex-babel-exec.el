@@ -33,6 +33,7 @@
 (require 'latex-babel-noweb)
 (require 'latex-babel-inline)
 (require 'latex-babel-call)
+(require 'latex-babel-async)
 
 (defcustom latex-babel-confirm-evaluate t
   "Whether to ask before a source block runs.
@@ -194,6 +195,15 @@ hung up, the result is finished by a second block."
       (let ((*this* result))
         (latex-babel-resolve-ref post)))))
 
+(defun latex-babel--run-directory (params)
+  "Return the folder in which to run a block with PARAMS.
+That is the document's folder, or the :dir folder relative to it."
+  (let ((dir (cdr (assq :dir params)))
+        (default-directory (latex-babel-document-directory)))
+    (if (and (stringp dir) (not (string-empty-p dir)))
+        (file-name-as-directory (expand-file-name dir))
+      default-directory)))
+
 (defun latex-babel--run-direct (block params)
   "Run BLOCK with PARAMS through its org-babel backend in this buffer.
 Handle :dir, the vector and table wrapping of single values, and
@@ -201,18 +211,20 @@ Handle :dir, the vector and table wrapping of single values, and
   (let* ((lang (or (latex-babel-block-lang block)
                    (user-error "Cannot tell the language; add %%#+header: :lang LANG")))
          (fn (latex-babel--executor lang))
-         (rp (cdr (assq :result-params params)))
-         (dir (cdr (assq :dir params)))
-         (default-directory
-          (let ((default-directory (latex-babel-document-directory)))
-            (if (and (stringp dir) (not (string-empty-p dir)))
-                (file-name-as-directory (expand-file-name dir))
-              default-directory)))
+         (default-directory (latex-babel--run-directory params))
          (org-babel-current-src-block-location
           (and (latex-babel-block-begin block)
-               (copy-marker (latex-babel-block-begin block))))
-         (result (funcall fn (latex-babel-block-expanded-body block params :eval)
-                          params)))
+               (copy-marker (latex-babel-block-begin block)))))
+    (latex-babel--finish-direct
+     (funcall fn (latex-babel-block-expanded-body block params :eval) params)
+     params)))
+
+(defun latex-babel--finish-direct (result params)
+  "Return the backend's RESULT as a block with PARAMS reports it.
+Wrap a single value for :results vector or table, and write a :file
+result and return its name.  Call this with `default-directory' set
+to the folder the block ran in."
+  (let ((rp (cdr (assq :result-params params))))
     (when (and (eq (cdr (assq :result-type params)) 'value)
                (or (member "vector" rp) (member "table" rp))
                (not (listp result)))
@@ -314,10 +326,106 @@ when the cache matches."
            (message "latex-babel: results are up to date (cached)")
            (cdr hit))
        (latex-babel--check-eval block params)
-       (let ((result (latex-babel--run block params)))
-         (prog1 (latex-babel-insert-result result params block hash)
-           (message "latex-babel: %s block finished"
-                    (latex-babel-block-lang block))))))))
+       (if (latex-babel--async-p block params)
+           (progn (latex-babel--start-async block params hash) nil)
+         (let ((result (latex-babel--run block params)))
+           (prog1 (latex-babel-insert-result result params block hash)
+             (message "latex-babel: %s block finished"
+                      (latex-babel-block-lang block)))))))))
+
+;;; Asynchronous blocks
+
+(defvar latex-babel--force-sync nil
+  "Non-nil makes :async blocks run synchronously.
+Weaving and `latex-babel-execute-project' bind it, because they need
+every result before they write or close a file.  See \"Dynamic
+context\" in latex-babel-project.el.")
+
+(defconst latex-babel--async-placeholder "latex-babel: running asynchronously"
+  "Text that stands in the results of an :async block while it runs.")
+
+(defun latex-babel--async-p (block params)
+  "Return non-nil when BLOCK with processed PARAMS should run asynchronously.
+That needs :async yes and a block that can run in a child Emacs:
+one without a :session, whose language does not run in an Org
+buffer, and whose header arguments can be passed on as text.  When
+:async yes cannot be honored, say so and return nil."
+  (let ((async (cdr (assq :async params)))
+        (session (cdr (assq :session params))))
+    (when (and (member (format "%s" async) '("yes" "t"))
+               (not latex-babel--force-sync))
+      (let ((why (cond
+                  ((latex-babel-org-buffer-language-p (latex-babel-block-lang block))
+                   "the language runs in an Org buffer")
+                  ((and session (not (equal session "none")))
+                   "a :session lives in this Emacs")
+                  ((not (latex-babel--printable-p params))
+                   "its header arguments cannot be passed to a child Emacs"))))
+        (if why
+            (progn (message "latex-babel: running this block synchronously, because %s" why)
+                   nil)
+          t)))))
+
+(defun latex-babel-async-child-run (lang body params dir)
+  "Run BODY in LANG with PARAMS in folder DIR and return the raw result.
+The child Emacs of an :async block calls this."
+  (let ((default-directory dir))
+    (funcall (latex-babel--executor lang) body params)))
+
+(defun latex-babel--async-placeholder-p (block)
+  "Return non-nil when BLOCK's results are still an :async placeholder."
+  (let ((region (latex-babel-result-region block)))
+    (and region
+         (string-search latex-babel--async-placeholder
+                        (buffer-substring-no-properties (car region) (cdr region))))))
+
+(defun latex-babel--start-async (block params hash)
+  "Start BLOCK with processed PARAMS in a child Emacs.
+Write a placeholder in its results now, unless :results append or
+prepend keeps the old results, and write the results when the child
+is done.  HASH is the cache hash for the %#+RESULTS line, or nil."
+  (let* ((rp (cdr (assq :result-params params)))
+         (buf (current-buffer))
+         (marker (copy-marker (latex-babel-block-begin block)))
+         (docdir latex-babel--document-directory)
+         (rundir (latex-babel--run-directory params))
+         (lang (latex-babel-block-lang block))
+         (body (latex-babel-block-expanded-body block params :eval)))
+    (latex-babel--executor lang)
+    (unless (or (member "append" rp) (member "prepend" rp)
+                (member "silent" rp) (member "none" rp))
+      (latex-babel-insert-result latex-babel--async-placeholder
+                                 '((:result-params "replace" "verbatim"))
+                                 block))
+    (latex-babel-async-start
+     `(latex-babel-async-child-run ,lang ,body ',params ,rundir)
+     (lambda (status value)
+       (if (not (buffer-live-p buf))
+           (set-marker marker nil)
+         (with-current-buffer buf
+           (unwind-protect
+               (let ((block (save-excursion
+                              (goto-char marker)
+                              (end-of-line)
+                              (latex-babel-block-at-point))))
+                 (cond
+                  ((or (null block) (/= (latex-babel-block-begin block) marker))
+                   (message "latex-babel: the %s block that ran asynchronously is gone" lang))
+                  ((eq status 'ok)
+                   (latex-babel-with-lookup-cache
+                    (let* ((latex-babel--document-directory docdir)
+                           (result (let ((default-directory rundir))
+                                     (latex-babel--finish-direct value params)))
+                           (result (latex-babel--post-process result params)))
+                      (latex-babel-insert-result result params block hash)
+                      (message "latex-babel: %s block finished asynchronously" lang))))
+                  (t
+                   (when (latex-babel--async-placeholder-p block)
+                     (latex-babel-remove-result block))
+                   (message "latex-babel: %s block failed: %s" lang value))))
+             (set-marker marker nil)))))
+     rundir)
+    (message "latex-babel: %s block started asynchronously" lang)))
 
 ;;; CALL lines and named calls
 
@@ -627,7 +735,10 @@ are left with their new results unsaved, for you to review."
                   (list (or (latex-babel-current-file)
                             (user-error "The buffer has no file")))))
          (unsaved nil))
-     (let ((latex-babel-active-master (and (cdr files) (car files))))
+     ;; Files that were not open are saved and closed right away, so
+     ;; every result must be in before that.
+     (let ((latex-babel-active-master (and (cdr files) (car files)))
+           (latex-babel--force-sync t))
        (dolist (file files)
          (let* ((open (find-buffer-visiting file))
                 (buf (or open (latex-babel-find-file-plain file))))

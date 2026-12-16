@@ -40,6 +40,7 @@ See `examples/demo.tex` for a document that was run with `latex-babel-execute-bu
 - [Calling a block again with `%#+CALL:`](#calling-a-block-again-with-call)
 - [The Library of Babel](#the-library-of-babel)
 - [Finding, checking and writing blocks](#finding-checking-and-writing-blocks)
+- [Running a block in the background with `:async`](#running-a-block-in-the-background-with-async)
 - [Tangling](#tangling)
 - [Weaving and compiling](#weaving-and-compiling)
 - [Documents split over several files](#documents-split-over-several-files)
@@ -225,6 +226,7 @@ For AUCTeX or latexmk runs outside Emacs, `M-x latex-babel-copy-sty` copies the 
 | `C-c , C`   | `latex-babel-check-src-block` (look for unknown header arguments)   |
 | `C-c , j`   | `latex-babel-insert-header-arg` (add a header argument with completion) |
 | `C-c , <`   | `latex-babel-insert-src-block` (insert an empty block)              |
+| `C-c , K`   | `latex-babel-async-cancel` (stop every `:async` block that is running) |
 | `M-TAB`     | `completion-at-point` completes header arguments on `%#+header:` lines |
 
 ## How it compares with knitr and PythonTeX
@@ -430,6 +432,42 @@ With a Python `:session`, write the value as the last expression, not with `retu
 The language backend from Org runs the session, so sessions work for every language whose ob- library supports them.
 The tests check Python, bash and R (R sessions need ESS).
 `C-c , z` opens the session buffer of the block at point.
+
+## Running a block in the background with `:async`
+
+With `:async yes`, `C-c C-c` starts the block and gives Emacs back to you at once, so you can keep writing while a long fit or simulation runs.
+The results of the block read `latex-babel: running asynchronously` until the block is done, and then the real results replace them.
+
+```latex
+%#+header: :async yes
+\begin{minted}{python}
+import time
+time.sleep(20)
+return 42
+\end{minted}
+```
+
+The block runs in a second Emacs that latex-babel starts with `emacs -Q --batch`, like a sample that you put in the centrifuge while you go back to the bench.
+That Emacs gets the same `load-path` as yours and the values of the variables in `latex-babel-async-variables`, such as `org-babel-python-command`.
+Add a variable there when a language backend needs a setting from your init file.
+`latex-babel-async-emacs` names another Emacs program to use.
+
+Some blocks still run in your Emacs, with a message that says why:
+
+- a block with a `:session`, because the session lives in your Emacs and the second Emacs cannot reach it;
+- Jupyter blocks, which already run through a hidden Org buffer;
+- blocks whose header arguments cannot be written out as text for the second Emacs.
+
+Org's own `:async` works the other way round: it runs Python, R and shell *sessions* in the background.
+latex-babel covers the blocks without a session, which are the ones that a separate process can run on its own.
+
+Weaving, `latex-babel-compile` and `C-c , B` always run `:async` blocks at once, because they need every result before they write a file.
+`C-c , b` starts each `:async` block in the background and goes on with the next block.
+`:cache`, `:post`, `:file`, `:results append` and `:results prepend` work as for other blocks; with `append` or `prepend` no placeholder is written, so the old results stay in place.
+Text that you type above or below the block while it runs is kept.
+If the code signals an error, the placeholder goes away and the message area shows the error.
+`C-c , K` (`latex-babel-async-cancel`) stops every block that is still running.
+In a batch script, call `(latex-babel-async-wait)` before you save the file.
 
 ## Caching
 
@@ -746,7 +784,7 @@ It leaves out `latex-babel-polymode.el`, because MELPA requires every dependency
 
 | Version | Changes | Date |
 |:--------|:--------|:-----|
-| Unreleased | Phase 10, nine more org-babel features: `:file-mode`; `:results drawer` and `:file-desc`; running the blocks of one section (`C-c , s`); going to, marking and splitting blocks (`C-c , g`, `h`, `d`); block info and a header check (`C-c , I`, `C`); the Library of Babel; header-argument completion and a block template (`C-c , j`, `<`); a jump from tangled code back to the document; and `:comments org`. 176 tests. | |
+| Unreleased | `:async yes` runs a block in a second Emacs and writes its results when it is done; blocks with a `:session` still run in your Emacs. `C-c , K` stops running blocks. 186 tests. Phase 10, nine more org-babel features: `:file-mode`; `:results drawer` and `:file-desc`; running the blocks of one section (`C-c , s`); going to, marking and splitting blocks (`C-c , g`, `h`, `d`); block info and a header check (`C-c , I`, `C`); the Library of Babel; header-argument completion and a block template (`C-c , j`, `<`); a jump from tangled code back to the document; and `:comments org`. | |
 | 0.11.0 | Phase 9: `:wrap` picks the results environment per block. `:post` passes results through another named block with `*this*`. `:results append` and `prepend` keep earlier results. `%#+CALL:` lines run a named block with new arguments, and `\lbcall{name(args)}` does the same inline. 157 tests. | 2026-12-15 |
 | 0.10.0 | Maintainability pass. Fixes: inline calls now run from top to bottom, and `:eval never` set in `%#+PROPERTY` or on an inline call no longer stops `latex-babel-execute-buffer`. Detangle and the edit buffer now keep the indentation of a block whose first line is indented more than the rest. One `:eval` check, one header-argument merge, one marker-based block walker, one indentation rule and shared regexps replace duplicated code. The load order between files goes one way, and names shared across files are public. A per-command cache makes multi-file documents about 2.5 times faster. The package byte-compiles again on Emacs 30 and later, so CI passes on every Emacs version it tests. 134 tests. | 2026-12-15 |
 | 0.9.0 | Jupyter kernels through emacs-jupyter: `jupyter` and `jupyter-LANG` blocks run synchronously in a hidden Org buffer, and their Org text results go into a minted `org` block. New `:results org`. GIF of the Jupyter workflow. 125 tests. | 2026-12-14 |

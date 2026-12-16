@@ -28,9 +28,9 @@ BATCH = $(EMACS) -Q --batch $(if $(ORG_DIR),-L $(ORG_DIR)) -L . -L test $(if $(E
 	$(if $(AUCTEX_DIR),-L $(AUCTEX_DIR) -L $(AUCTEX_DIR)/..) \
 	$(if $(POLYMODE_DIR),-L $(POLYMODE_DIR))
 
-TESTS = test/latex-babel-test.el test/latex-babel-results-test.el test/latex-babel-ref-test.el test/latex-babel-session-cache-test.el test/latex-babel-noweb-tangle-test.el test/latex-babel-weave-test.el test/latex-babel-edit-inline-test.el test/latex-babel-project-test.el test/latex-babel-jupyter-test.el test/latex-babel-phase9-test.el test/latex-babel-tools-test.el
+TESTS = test/latex-babel-test.el test/latex-babel-results-test.el test/latex-babel-ref-test.el test/latex-babel-session-cache-test.el test/latex-babel-noweb-tangle-test.el test/latex-babel-weave-test.el test/latex-babel-edit-inline-test.el test/latex-babel-project-test.el test/latex-babel-jupyter-test.el test/latex-babel-phase9-test.el test/latex-babel-tools-test.el test/latex-babel-async-test.el
 
-ELS = latex-babel-project.el latex-babel-parse.el latex-babel-results.el latex-babel-ref.el latex-babel-cache.el latex-babel-noweb.el latex-babel-exec.el latex-babel-tangle.el latex-babel-inline.el latex-babel-call.el latex-babel-lob.el latex-babel-tools.el latex-babel-edit.el latex-babel-weave.el latex-babel.el
+ELS = latex-babel-project.el latex-babel-async.el latex-babel-parse.el latex-babel-results.el latex-babel-ref.el latex-babel-cache.el latex-babel-noweb.el latex-babel-exec.el latex-babel-tangle.el latex-babel-inline.el latex-babel-call.el latex-babel-lob.el latex-babel-tools.el latex-babel-edit.el latex-babel-weave.el latex-babel.el
 # The polymode file is compiled and checked only when polymode is found.
 ELS += $(if $(POLYMODE_DIR),latex-babel-polymode.el)
 

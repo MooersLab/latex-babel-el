@@ -102,6 +102,7 @@
     (define-key map (kbd "C") #'latex-babel-check-src-block)
     (define-key map (kbd "j") #'latex-babel-insert-header-arg)
     (define-key map (kbd "<") #'latex-babel-insert-src-block)
+    (define-key map (kbd "K") #'latex-babel-async-cancel)
     map)
   "Keymap of latex-babel commands, bound to a prefix key in `latex-babel-mode-map'.")
 

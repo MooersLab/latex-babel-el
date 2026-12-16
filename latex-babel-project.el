@@ -64,6 +64,11 @@
 ;;   `latex-babel--noweb-stack'       latex-babel-noweb.el) The names being
 ;;                                    resolved, to report a circular
 ;;                                    reference instead of looping.
+;;   `latex-babel--force-sync'        (latex-babel-exec.el) Non-nil makes
+;;                                    a block with :async yes run in this
+;;                                    Emacs, because the caller needs the
+;;                                    result at once.  Bound by weave and
+;;                                    execute-project.
 ;;
 ;; `latex-babel-weave-warnings' is not context: it is a report of the
 ;; last weave for the user to read.

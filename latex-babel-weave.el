@@ -122,8 +122,11 @@ when the body is shown as written."
                  (if (eobp) (point) (min (point-max) (1+ (line-end-position))))))))
 
 (defun latex-babel--evaluate-for-export ()
-  "Run every block, CALL line and inline call that may run on export."
-  (latex-babel-map-executables-editing
+  "Run every block, CALL line and inline call that may run on export.
+:async blocks run synchronously here, because the woven file needs
+their results."
+  (let ((latex-babel--force-sync t))
+   (latex-babel-map-executables-editing
    (lambda (block)
      (let ((params (latex-babel-block-raw-params block)))
        (when (and (latex-babel-block-lang block)
@@ -135,7 +138,7 @@ when the body is shown as written."
   (latex-babel-map-inline-calls
    (lambda (call)
      (when (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :export)
-       (latex-babel-execute-inline call :export)))))
+       (latex-babel-execute-inline call :export))))))
 
 ;;; Weaving
 

@@ -293,7 +293,6 @@
 The second run finds the stored results up to date, as a run of the
 block itself does.  Fixed in step 4 of the second maintainability
 review, where the four run paths share one core."
-  :expected-result :failed
   (setq latex-babel-test--counter 0)
   (latex-babel-test-with-buffer
       (concat "%#+name: counted\n%#+header: :cache yes\n"

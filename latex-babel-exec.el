@@ -285,24 +285,67 @@ in `latex-babel-org-buffer-languages', mark the results as Org text."
             (cons "org" (remove "org" (alist-get :result-params params)))))
     params))
 
+(cl-defstruct (latex-babel-outcome (:constructor latex-babel-outcome--create)
+                                   (:copier nil))
+  "What `latex-babel-evaluate' found or got for one block."
+  value    ; the raw result, or the value read back from stored results
+  params   ; the processed header arguments, which say how to write VALUE
+  hash     ; the cache hash for the %#+RESULTS line, or nil
+  cached)  ; non-nil when VALUE came from stored results, without a run
+
+(defun latex-babel--run-for-outcome (block params _hash)
+  "Run BLOCK with PARAMS; the default runner of `latex-babel-evaluate'."
+  (latex-babel--run block params))
+
+(cl-defun latex-babel-evaluate (block &key extra-params context results-block
+                                      results-buffer force
+                                      (runner #'latex-babel--run-for-outcome))
+  "Prepare, check and run BLOCK, and return a `latex-babel-outcome'.
+Every command that runs a block goes through here, so header
+arguments, :eval and the cache work the same way for all of them,
+the way every sample in a lab goes through the same intake log:
+
+1. Merge and process the header arguments, with EXTRA-PARAMS
+   strongest.
+2. With CONTEXT, :eval or :export, return nil when the block's :eval
+   value turns it off in that context.
+3. With :cache yes and a RESULTS-BLOCK, whose %#+RESULTS line holds
+   the stored hash, return the stored value when the hash still
+   matches, unless FORCE.  RESULTS-BLOCK is the block itself for a
+   source block, or the CALL line for a call; RESULTS-BUFFER is the
+   buffer it is in, by default the current one.  Without a
+   RESULTS-BLOCK there is no cache.
+4. Check :eval and ask for confirmation, see `latex-babel--check-eval'.
+5. Call RUNNER with the block, the parameters and the hash, and keep
+   what it returns as the value."
+  (let ((params (latex-babel--prepare-params block extra-params)))
+    (unless (and context (not (latex-babel-eval-allowed-p params context)))
+      (let* ((hash (and results-block
+                        (latex-babel-cache-p params)
+                        (latex-babel-block-hash
+                         block params
+                         (latex-babel-block-expanded-body block params :eval))))
+             (hit (and hash (not force)
+                       (with-current-buffer (or results-buffer (current-buffer))
+                         (latex-babel-cache-hit results-block params hash)))))
+        (if hit
+            (latex-babel-outcome--create :value (cdr hit) :params params
+                                         :hash hash :cached t)
+          (latex-babel--check-eval block params)
+          (latex-babel-outcome--create :value (funcall runner block params hash)
+                                       :params params :hash hash))))))
+
 (defun latex-babel-evaluate-block (block &optional extra-params)
   "Run BLOCK with EXTRA-PARAMS and return its value without inserting it.
 This is what a :var reference to a named block uses.  With
 :cache yes and stored results whose hash still matches, return the
 stored results without running the code."
-  (let* ((params (latex-babel--prepare-params block extra-params))
-         ;; A Library of Babel block has no place in a buffer to keep
-         ;; results in, so it is never cached.
-         (hit (and (latex-babel-block-begin block)
-                   (latex-babel-cache-p params)
-                   (latex-babel-cache-hit
-                    block params (latex-babel-block-hash
-                     block params
-                     (latex-babel-block-expanded-body block params :eval))))))
-    (if hit
-        (cdr hit)
-      (latex-babel--check-eval block params)
-      (latex-babel--run block params))))
+  (latex-babel-outcome-value
+   (latex-babel-evaluate block
+                         :extra-params extra-params
+                         ;; A Library of Babel block has no place in a
+                         ;; buffer to keep results in, so it is never cached.
+                         :results-block (and (latex-babel-block-begin block) block))))
 
 ;;;###autoload
 (defun latex-babel-execute-src-block (&optional block force)
@@ -315,23 +358,27 @@ when the cache matches."
   (latex-babel-with-lookup-cache
    (let* ((block (latex-babel--block-or-error block))
           (latex-babel--document-directory (latex-babel-document-directory))
-          (params (latex-babel--prepare-params block nil))
-          (hash (and (latex-babel-cache-p params)
-                     (latex-babel-block-hash
-                      block params
-                      (latex-babel-block-expanded-body block params :eval))))
-          (hit (and (not force) (latex-babel-cache-hit block params hash))))
-     (if hit
-         (progn
-           (message "latex-babel: results are up to date (cached)")
-           (cdr hit))
-       (latex-babel--check-eval block params)
-       (if (latex-babel--async-p block params)
-           (progn (latex-babel--start-async block params hash) nil)
-         (let ((result (latex-babel--run block params)))
-           (prog1 (latex-babel-insert-result result params block hash)
-             (message "latex-babel: %s block finished"
-                      (latex-babel-block-lang block)))))))))
+          (started nil)
+          (outcome (latex-babel-evaluate
+                    block :results-block block :force force
+                    :runner (lambda (block params hash)
+                              (if (latex-babel--async-p block params)
+                                  (progn (latex-babel--start-async block params hash)
+                                         (setq started t)
+                                         nil)
+                                (latex-babel--run block params))))))
+     (cond
+      ((latex-babel-outcome-cached outcome)
+       (message "latex-babel: results are up to date (cached)")
+       (latex-babel-outcome-value outcome))
+      (started nil)
+      (t
+       (prog1 (latex-babel-insert-result (latex-babel-outcome-value outcome)
+                                         (latex-babel-outcome-params outcome)
+                                         block
+                                         (latex-babel-outcome-hash outcome))
+         (message "latex-babel: %s block finished"
+                  (latex-babel-block-lang block))))))))
 
 ;;; Asynchronous blocks
 
@@ -444,55 +491,65 @@ results back.  HASH is the cache hash for the %#+RESULTS line, or nil."
 
 ;;; CALL lines and named calls
 
-(defun latex-babel-run-named (name extra-params &optional context)
+(defun latex-babel-run-named (name extra-params &optional context results-block)
   "Run the source block called NAME with EXTRA-PARAMS.
-Return (VALUE . PARAMS), where PARAMS are the processed header
-arguments that decide how VALUE is written.  The block may be in
-another file of the document.  With CONTEXT, :eval or :export,
-return nil instead of running when the block's :eval value turns it
-off in that context; without it, signal a user error then."
-  (latex-babel-with-named-block
-   name
-   (lambda (block)
-     (let ((params (latex-babel--prepare-params block extra-params)))
-       (unless (and context (not (latex-babel-eval-allowed-p params context)))
-         (latex-babel--check-eval block params)
-         (cons (latex-babel--run block params) params))))))
+Return a `latex-babel-outcome', whose params decide how its value is
+written.  The block may be in another file of the document.  With
+CONTEXT, :eval or :export, return nil instead of running when the
+block's :eval value turns it off in that context; without it, signal
+a user error then.  RESULTS-BLOCK, in the current buffer, is where
+stored results for :cache yes are; see `latex-babel-evaluate'."
+  (let ((results-buffer (current-buffer)))
+    (latex-babel-with-named-block
+     name
+     (lambda (block)
+       (latex-babel-evaluate block :extra-params extra-params :context context
+                             :results-block results-block
+                             :results-buffer results-buffer)))))
 
 ;;;###autoload
 (defun latex-babel-execute-call-line (&optional call context)
   "Run the %#+CALL: line CALL at point and insert its results below it.
 Return the value.  The named block runs with the call's header
 arguments and arguments, and the results get a %#+RESULTS: line of
-their own named after the call, such as square(x=4).  CONTEXT is as
-in `latex-babel-run-named'; when the block may not run there, do
-nothing and return nil."
+their own named after the call, such as square(x=4).  With :cache
+yes, that line keeps the hash, and the block does not run again while
+the hash matches.  CONTEXT is as in `latex-babel-run-named'; when the
+block may not run there, do nothing and return nil."
   (interactive)
   (latex-babel-with-lookup-cache
    (let* ((call (or call (latex-babel-call-at-point)
                     (user-error "No %%#+CALL: line at point")))
           (latex-babel--document-directory (latex-babel-document-directory))
+          (results-block (latex-babel-call-to-block call))
           (outcome (latex-babel-run-named (latex-babel-call-name call)
                                           (latex-babel-call-extra-params call)
-                                          context)))
-     (when outcome
-       (prog1 (latex-babel-insert-result (car outcome) (cdr outcome)
-                                         (latex-babel-call-to-block call))
-         (message "latex-babel: %s finished" (latex-babel-call-string call)))))))
+                                          context results-block)))
+     (cond
+      ((null outcome) nil)
+      ((latex-babel-outcome-cached outcome)
+       (message "latex-babel: results of %s are up to date (cached)"
+                (latex-babel-call-string call))
+       (latex-babel-outcome-value outcome))
+      (t
+       (prog1 (latex-babel-insert-result (latex-babel-outcome-value outcome)
+                                         (latex-babel-outcome-params outcome)
+                                         results-block
+                                         (latex-babel-outcome-hash outcome))
+         (message "latex-babel: %s finished" (latex-babel-call-string call))))))))
 
 ;;; Inline calls
 
-(defun latex-babel--run-inline-code (call)
-  "Run the \\lbinline CALL and return (VALUE . PARAMS)."
+(defun latex-babel--run-inline-code (call &optional context)
+  "Run the \\lbinline CALL and return a `latex-babel-outcome'.
+CONTEXT is as in `latex-babel-run-named'.  Inline code has no
+%#+RESULTS line, so it is never cached."
   (unless (latex-babel-inline-lang call)
     (user-error "Inline call has no language"))
-  (let* ((block (latex-babel-inline-to-block call))
-         (params (latex-babel-process-params block)))
-    (latex-babel--check-eval block params)
-    (cons (latex-babel--run block params) params)))
+  (latex-babel-evaluate (latex-babel-inline-to-block call) :context context))
 
 (defun latex-babel--run-inline-call (call &optional context)
-  "Run the block that the \\lbcall CALL names and return (VALUE . PARAMS).
+  "Run the block that the \\lbcall CALL names and return a `latex-babel-outcome'.
 The call's optional header arguments and its arguments are added to
 the block's own, as for a %#+CALL: line.  CONTEXT is as in
 `latex-babel-run-named'."
@@ -521,9 +578,9 @@ Return the value.  CONTEXT is as in `latex-babel-run-named': when an
           (latex-babel--document-directory (latex-babel-document-directory))
           (outcome (if (latex-babel-inline-call call)
                        (latex-babel--run-inline-call call context)
-                     (latex-babel--run-inline-code call)))
-          (value (car outcome))
-          (params (cdr outcome))
+                     (latex-babel--run-inline-code call context)))
+          (value (and outcome (latex-babel-outcome-value outcome)))
+          (params (and outcome (latex-babel-outcome-params outcome)))
           (rp (cdr (assq :result-params params))))
      (unless (or (null outcome) (member "silent" rp) (member "none" rp))
        (let ((text (concat "\\lbresult{" (latex-babel-inline-format value params) "}"))

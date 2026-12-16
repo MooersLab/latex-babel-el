@@ -279,7 +279,6 @@ A plain Verbatim block is a source block to the parser but has no
 language, so there is nothing to run.  The run skips it, as weaving
 does, and the blocks below it still run.  Fixed in step 2 of the
 second maintainability review."
-  :expected-result :failed
   (latex-babel-test-with-buffer
       (concat "\\begin{Verbatim}\nplain text\n\\end{Verbatim}\n\n"
               "\\begin{lbsrc}{elisp}\n(+ 1 2)\n\\end{lbsrc}\n")

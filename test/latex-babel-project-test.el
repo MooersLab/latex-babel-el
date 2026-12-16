@@ -272,7 +272,6 @@ Blocks run in the main file's folder, so a session started with
 `latex-babel-switch-to-session' must start there too; otherwise
 relative file names in the session depend on which command started
 it.  Fixed in step 2 of the second maintainability review."
-  :expected-result :failed
   (unwind-protect
       (latex-babel-test-with-project
           (list (cons "main.tex"

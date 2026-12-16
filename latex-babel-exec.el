@@ -379,12 +379,28 @@ The child Emacs of an :async block calls this."
          (string-search latex-babel--async-placeholder
                         (buffer-substring-no-properties (car region) (cdr region))))))
 
+(defun latex-babel--async-restore (block old)
+  "Put the results text OLD back in place of BLOCK's placeholder.
+OLD is the text of the earlier results, from the %#+RESULTS: line
+on, or nil when the block had none; then the placeholder is removed."
+  (when (latex-babel--async-placeholder-p block)
+    (if (null old)
+        (latex-babel-remove-result block)
+      (let ((region (latex-babel-result-region block)))
+        (save-excursion
+          (goto-char (car region))
+          (delete-region (car region) (cdr region))
+          (insert old))))))
+
 (defun latex-babel--start-async (block params hash)
   "Start BLOCK with processed PARAMS in a child Emacs.
 Write a placeholder in its results now, unless :results append or
 prepend keeps the old results, and write the results when the child
-is done.  HASH is the cache hash for the %#+RESULTS line, or nil."
+is done.  When the child fails or is cancelled, put the earlier
+results back.  HASH is the cache hash for the %#+RESULTS line, or nil."
   (let* ((rp (cdr (assq :result-params params)))
+         (old (let ((region (latex-babel-result-region block)))
+                (and region (buffer-substring-no-properties (car region) (cdr region)))))
          (buf (current-buffer))
          (marker (copy-marker (latex-babel-block-begin block)))
          (docdir latex-babel--document-directory)
@@ -420,8 +436,7 @@ is done.  HASH is the cache hash for the %#+RESULTS line, or nil."
                       (latex-babel-insert-result result params block hash)
                       (message "latex-babel: %s block finished asynchronously" lang))))
                   (t
-                   (when (latex-babel--async-placeholder-p block)
-                     (latex-babel-remove-result block))
+                   (latex-babel--async-restore block old)
                    (message "latex-babel: %s block failed: %s" lang value))))
              (set-marker marker nil)))))
      rundir)
@@ -554,10 +569,9 @@ that start between them."
 With PREP, first load the :var values into the session.  Return the
 session buffer.  Shell languages share ob-shell's session function."
   (let* ((session (cdr (assq :session params)))
-         (dir (cdr (assq :dir params)))
-         (default-directory (if (and (stringp dir) (not (string-empty-p dir)))
-                                (file-name-as-directory (expand-file-name dir))
-                              default-directory))
+         ;; The same folder that a block run uses, so a session starts
+         ;; there whichever command starts it.
+         (default-directory (latex-babel--run-directory params))
          (init (intern (format "org-babel-%s-initiate-session" lang)))
          (shell-p (and (not (fboundp init))
                        (member lang latex-babel--shell-names)))
@@ -622,7 +636,8 @@ The code runs in the session buffer and no results are inserted."
 
 (defun latex-babel--execute-range (beg end)
   "Run each block, CALL line and inline call from BEG up to END.
-Each must begin at or after BEG and before END.  BEG and END may
+Each must begin at or after BEG and before END.  Blocks without a
+language are skipped.  BEG and END may
 be nil for the start and end of the buffer.  They
 should be markers when they are not nil, so that results inserted
 above END move it.  Return how many ran."
@@ -630,8 +645,11 @@ above END move it.  Return how many ran."
     (latex-babel-map-executables-editing
      (lambda (block)
        ;; Read :eval with the file-wide %#+PROPERTY lines merged in,
-       ;; so a document-wide :eval never skips the block.
+       ;; so a document-wide :eval never skips the block.  A block
+       ;; without a language, such as a plain Verbatim, has nothing to
+       ;; run, so it is skipped, as weaving skips it.
        (when (and (latex-babel--in-range-p (latex-babel-block-begin block) beg end)
+                  (latex-babel-block-lang block)
                   (latex-babel-eval-allowed-p (latex-babel-block-raw-params block) :eval))
          (latex-babel-execute-src-block block)
          (setq count (1+ count))))

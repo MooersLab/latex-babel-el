@@ -29,6 +29,14 @@ Phase 10: nine more org-babel features that fit without a phase of their own.
 - `:comments org` copies the paragraph right above a block into the tangled file as comments, and `:comments both` writes that paragraph and the link comments (`latex-babel-block-prose`). The paragraph stops at a blank line, an `\end{...}` line or a `%#+` line, and `%` comment lines are left out.
 - New test file test/latex-babel-tools-test.el with 19 tests; the Makefile runs it and byte-compiles the two new files.
 
+Fixes from the second maintainability review.
+
+- `latex-babel-execute-buffer`, `-execute-section` and `-execute-project` skip a block that has no language, such as a plain `Verbatim` block, as weaving does. Before, such a block stopped the run with "Cannot tell the language". This bug dates back to 0.9.0.
+- A failed or cancelled `:async` run puts the block's earlier results back. Before, the placeholder had replaced them and was then removed.
+- The message about a failed `:async` run no longer ends with "Process latex-babel-async stderr finished". The child's stderr now goes to a pipe whose sentinel writes nothing.
+- A session started with `latex-babel-switch-to-session` or `latex-babel-load-in-session` starts in the folder where its blocks run, the main file's folder or its `:dir`. Before, a session started from a chapter started in the chapter's folder.
+- Five regression tests cover these fixes and a `%#+CALL:` line on a `:cache yes` block, which still runs the block every time. One more test checks that cancelling restores the earlier results. 192 tests.
+
 ## 0.11.0 (2026-12-15)
 
 Phase 9: the org-babel features that a reviewer would most likely notice were missing.

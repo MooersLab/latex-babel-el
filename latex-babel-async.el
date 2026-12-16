@@ -99,12 +99,20 @@ ends, in whatever buffer is current then.  Return the process."
                                  (latex-babel--async-script form)))
          (out (generate-new-buffer " *latex-babel-async*"))
          (err (generate-new-buffer " *latex-babel-async-errors*"))
+         ;; A pipe of our own for stderr, with a sentinel that writes
+         ;; nothing; the default sentinel would add a "Process ...
+         ;; finished" line to the error text.
+         (err-pipe (make-pipe-process :name "latex-babel-async-errors"
+                                      :buffer err
+                                      :coding 'utf-8
+                                      :noquery t
+                                      :sentinel #'ignore))
          (default-directory (or directory default-directory))
          (proc
           (make-process
            :name "latex-babel-async"
            :buffer out
-           :stderr err
+           :stderr err-pipe
            :coding 'utf-8
            :noquery t
            :command (list (or latex-babel-async-emacs
@@ -153,8 +161,8 @@ tests use this before they save or read the document."
 ;;;###autoload
 (defun latex-babel-async-cancel ()
   "Stop every :async block that is still running.
-Their placeholders are removed and their old results are not
-restored.  Return how many were stopped."
+Their placeholders give way to the results they had before the run,
+or are removed when there were none.  Return how many were stopped."
   (interactive)
   (let ((jobs (copy-sequence latex-babel--async-jobs)))
     (dolist (p jobs)

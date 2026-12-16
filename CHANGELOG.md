@@ -3,7 +3,7 @@
 All notable changes to latex-babel-el are listed here.
 Versions follow the phases of `latex-babel-el-plan.org`.
 
-## Unreleased
+## 0.11.0 (2026-12-15)
 
 Phase 9: the org-babel features that a reviewer would most likely notice were missing.
 

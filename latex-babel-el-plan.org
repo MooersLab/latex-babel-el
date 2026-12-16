@@ -399,6 +399,8 @@ the same run.
 |     5 | Weave and compile    | Woven =.tex=, AUCTeX command, latexmk rule, =latex-babel-execute-buffer=.                       | 2 weeks  |
 |     6 | Editing comfort      | =C-c '= edit buffer, navigation between blocks, polymode support, inline code.                  | 2 weeks  |
 |     7 | Release              | Documentation, CI matrix, =package-lint= clean, MELPA submission, announcement.                 | 1 week   |
+|     8 | Multi-file documents | Main file from =%!TEX root= or =TeX-master=, =:var= and noweb across files, project run, tangle and weave. Done in 0.8.0. | 2 weeks  |
+|     9 | Org-babel parity     | =:wrap=, =:post=, =:results append= and =prepend=, =%#+CALL:= lines and inline =\lbcall=. Done in 0.11.0; =:async= deferred. | 1 week   |
 
 * Risks and mitigations
 #+INDEX: risks

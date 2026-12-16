@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026 Blaine Mooers
 
 ;; Author: Blaine Mooers <blaine-mooers@ou.edu>
-;; Version: 0.10.0
+;; Version: 0.11.0
 ;; Package-Requires: ((emacs "29.1") (org "9.6"))
 ;; Keywords: tex, tools, languages
 ;; URL: https://github.com/MooersLab/latex-babel-el

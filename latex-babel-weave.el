@@ -123,22 +123,11 @@ when the body is shown as written."
 
 (defun latex-babel--evaluate-for-export ()
   "Run every block, CALL line and inline call that may run on export.
-:async blocks run synchronously here, because the woven file needs
-their results."
+This is the same loop as `latex-babel-execute-buffer', in the :export
+context; see `latex-babel-block-runnable-p'.  :async blocks run
+synchronously here, because the woven file needs their results."
   (let ((latex-babel--force-sync t))
-   (latex-babel-map-executables-editing
-   (lambda (block)
-     (let ((params (latex-babel-block-raw-params block)))
-       (when (and (latex-babel-block-lang block)
-                  (latex-babel-eval-allowed-p params :export)
-                  (not (member "none" (split-string (or (cdr (assq :results params)) "")))))
-         (latex-babel-execute-src-block block))))
-   (lambda (call)
-     (latex-babel-execute-call-line call :export)))
-  (latex-babel-map-inline-calls
-   (lambda (call)
-     (when (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :export)
-       (latex-babel-execute-inline call :export))))))
+    (latex-babel-execute-range nil nil :export)))
 
 ;;; Weaving
 

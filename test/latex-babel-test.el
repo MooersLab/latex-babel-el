@@ -285,6 +285,41 @@ second maintainability review."
     (latex-babel-execute-buffer)
     (should (string-match-p "^3$" (buffer-string)))))
 
+(ert-deftest latex-babel-test-block-runnable-p ()
+  "One rule decides which blocks a buffer-wide run includes.
+The run commands use the :eval context and weaving the :export
+context; only :export skips :results none."
+  (latex-babel-test-with-buffer
+      (concat "%#+PROPERTY: header-args:python :eval never\n"
+              "\\begin{Verbatim}\nplain\n\\end{Verbatim}\n"
+              "\\begin{lbsrc}{elisp}\n1\n\\end{lbsrc}\n"
+              "%#+header: :eval no-export\n\\begin{lbsrc}{elisp}\n2\n\\end{lbsrc}\n"
+              "%#+header: :results none\n\\begin{lbsrc}{elisp}\n3\n\\end{lbsrc}\n"
+              "\\begin{minted}{python}\n4\n\\end{minted}\n")
+    (let ((runs (latex-babel-map-src-blocks
+                 (lambda (b)
+                   (list (latex-babel-block-runnable-p b :eval)
+                         (latex-babel-block-runnable-p b :export))))))
+      (should (equal (mapcar (lambda (r) (mapcar (lambda (x) (and x t)) r)) runs)
+                     '((nil nil)      ; no language
+                       (t t)          ; plain block
+                       (t nil)        ; :eval no-export
+                       (t nil)        ; :results none, skipped on export only
+                       (nil nil)))))))  ; :eval never from %#+PROPERTY
+
+(ert-deftest latex-babel-test-weave-and-run-share-one-loop ()
+  "Weaving runs the same blocks, CALL lines and inline calls as a run.
+A block without a language, a CALL line and an inline call each take
+part in both, through `latex-babel-execute-range'."
+  (latex-babel-test-with-buffer
+      (concat "\\begin{Verbatim}\nplain\n\\end{Verbatim}\n"
+              "%#+name: two\n\\begin{lbsrc}{elisp}\n2\n\\end{lbsrc}\n"
+              "%#+CALL: two()\n"
+              "Inline \\lbinline{elisp}{(* 6 7)}.\n")
+    (should (= (latex-babel-execute-range nil nil :export) 3))
+    (should (string-match-p (regexp-quote "\\lbresult{42}") (buffer-string)))
+    (should (string-match-p "RESULTS: two()" (buffer-string)))))
+
 (ert-deftest latex-babel-test-raw-params-order ()
   "Header arguments merge in one order, weakest to strongest.
 File-wide lines lose to header-args:LANG lines, which lose to the

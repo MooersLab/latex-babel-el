@@ -35,6 +35,7 @@ Fixes from the second maintainability review.
 - A failed or cancelled `:async` run puts the block's earlier results back. Before, the placeholder had replaced them and was then removed.
 - The message about a failed `:async` run no longer ends with "Process latex-babel-async stderr finished". The child's stderr now goes to a pipe whose sentinel writes nothing.
 - A session started with `latex-babel-switch-to-session` or `latex-babel-load-in-session` starts in the folder where its blocks run, the main file's folder or its `:dir`. Before, a session started from a chapter started in the chapter's folder.
+- One rule, `latex-babel-block-runnable-p`, decides which blocks a buffer-wide run includes, in the `:eval` context for the run commands and the `:export` context for weaving. Weaving now runs `latex-babel-execute-range` (before `latex-babel--execute-range`) with `:export` instead of a loop of its own, and `latex-babel-execute-inline-buffer` takes the context as a third argument. Two tests cover the rule and the shared loop.
 - Five regression tests cover these fixes and a `%#+CALL:` line on a `:cache yes` block, which still runs the block every time. One more test checks that cancelling restores the earlier results. 192 tests.
 
 ## 0.11.0 (2026-12-15)

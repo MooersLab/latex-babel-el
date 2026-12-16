@@ -536,19 +536,21 @@ Return the value.  CONTEXT is as in `latex-babel-run-named': when an
      value)))
 
 ;;;###autoload
-(defun latex-babel-execute-inline-buffer (&optional beg end)
+(defun latex-babel-execute-inline-buffer (&optional beg end context)
   "Run every inline call in the buffer, from top to bottom.
-Calls with :eval never or no are skipped.  Return how many ran.
-BEG and END, buffer positions or markers, limit the calls to those
-that start between them."
+Calls whose :eval value turns them off in CONTEXT, :eval (the
+default) or :export, are skipped.  Return how many ran.  BEG and
+END, buffer positions or markers, limit the calls to those that
+start between them."
   (interactive)
   (latex-babel-with-lookup-cache
-   (let ((count 0))
+   (let ((count 0)
+         (context (or context :eval)))
      (latex-babel-map-inline-calls
       (lambda (call)
         (when (and (latex-babel--in-range-p (latex-babel-inline-begin call) beg end)
-                   (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :eval))
-          (latex-babel-execute-inline call :eval)
+                   (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) context))
+          (latex-babel-execute-inline call context)
           (setq count (1+ count)))))
      (when (called-interactively-p 'interactive)
        (message "latex-babel: ran %d inline calls" count))
@@ -634,30 +636,48 @@ The code runs in the session buffer and no results are inserted."
   (and (or (null beg) (>= pos beg))
        (or (null end) (< pos end))))
 
-(defun latex-babel--execute-range (beg end)
+(defun latex-babel-block-runnable-p (block context)
+  "Return non-nil when a buffer-wide run in CONTEXT should run BLOCK.
+CONTEXT is :eval for the run commands and :export for weaving.  This
+is the one rule that both use, like a single checklist at the door
+of the lab:
+
+- a block without a language, such as a plain Verbatim, has nothing
+  to run;
+- a block whose :eval value turns it off in CONTEXT is skipped, with
+  the file-wide %#+PROPERTY lines merged in, so a document-wide
+  :eval never counts;
+- on export, a block with :results none is skipped, because the
+  woven file would show nothing from it."
+  (let ((params (latex-babel-block-raw-params block)))
+    (and (latex-babel-block-lang block)
+         (latex-babel-eval-allowed-p params context)
+         (not (and (eq context :export)
+                   (member "none" (split-string
+                                   (format "%s" (or (cdr (assq :results params)) "")))))))))
+
+(defun latex-babel-execute-range (beg end &optional context)
   "Run each block, CALL line and inline call from BEG up to END.
-Each must begin at or after BEG and before END.  Blocks without a
-language are skipped.  BEG and END may
-be nil for the start and end of the buffer.  They
-should be markers when they are not nil, so that results inserted
-above END move it.  Return how many ran."
-  (let ((count 0))
+Each must begin at or after BEG and before END.  BEG and END may be
+nil for the start and end of the buffer.  They should be markers
+when they are not nil, so that results inserted above END move it.
+CONTEXT is :eval (the default) for the run commands or :export for
+weaving; `latex-babel-block-runnable-p' and the :eval value of each
+call decide in that context what runs.  Blocks and CALL lines run
+first, top to bottom, then inline calls.  Return how many ran."
+  (let ((count 0)
+        (context (or context :eval)))
     (latex-babel-map-executables-editing
      (lambda (block)
-       ;; Read :eval with the file-wide %#+PROPERTY lines merged in,
-       ;; so a document-wide :eval never skips the block.  A block
-       ;; without a language, such as a plain Verbatim, has nothing to
-       ;; run, so it is skipped, as weaving skips it.
        (when (and (latex-babel--in-range-p (latex-babel-block-begin block) beg end)
-                  (latex-babel-block-lang block)
-                  (latex-babel-eval-allowed-p (latex-babel-block-raw-params block) :eval))
+                  (latex-babel-block-runnable-p block context))
          (latex-babel-execute-src-block block)
          (setq count (1+ count))))
      (lambda (call)
        (when (and (latex-babel--in-range-p (latex-babel-call-begin call) beg end)
-                  (latex-babel-execute-call-line call :eval))
+                  (latex-babel-execute-call-line call context))
          (setq count (1+ count)))))
-    (+ count (latex-babel-execute-inline-buffer beg end))))
+    (+ count (latex-babel-execute-inline-buffer beg end context))))
 
 ;;;###autoload
 (defun latex-babel-execute-buffer ()
@@ -668,7 +688,7 @@ skipped, whether the value is set on them or in a %#+PROPERTY line."
   (interactive)
   (latex-babel-with-lookup-cache
    (message "latex-babel: ran %d blocks and inline calls"
-            (latex-babel--execute-range nil nil))))
+            (latex-babel-execute-range nil nil))))
 
 ;;; Sections
 
@@ -733,7 +753,7 @@ subsections run too.  Return how many ran."
           (beg (copy-marker (car bounds)))
           (end (copy-marker (cdr bounds))))
      (unwind-protect
-         (let ((count (latex-babel--execute-range beg end)))
+         (let ((count (latex-babel-execute-range beg end)))
            (message "latex-babel: ran %d blocks and calls in this section" count)
            count)
        (set-marker beg nil)

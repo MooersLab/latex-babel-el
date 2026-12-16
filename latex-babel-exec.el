@@ -205,7 +205,11 @@ Handle :dir, the vector and table wrapping of single values, and
     result))
 
 (defvar latex-babel--document-directory nil
-  "Directory of the LaTeX document whose block is running.")
+  "Directory of the LaTeX document whose block is running.
+`latex-babel-execute-src-block' binds it, so a block that runs because
+another block named it with :var still writes :file results relative
+to the document that asked.  See \"Dynamic context\" in
+latex-babel-project.el.")
 
 (defun latex-babel--document-directory ()
   "Return the directory that file results are relative to."

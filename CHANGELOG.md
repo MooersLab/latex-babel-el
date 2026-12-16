@@ -17,6 +17,7 @@ Versions follow the phases of `latex-babel-el-plan.org`.
 - Regexps that several files used are defined once: `latex-babel-name-line-regexp`, `latex-babel-single-line-result-regexp`, `latex-babel-include-regexp` and `latex-babel-commented-out-p`; the two results formatters share one environment wrapper.
 - One indentation rule: the parser, the edit buffer and detangle all use the indentation that every body line shares (`latex-babel-common-indent`). Detangle used the first line's indentation before, so a block whose first line was indented more than the rest came back changed.
 - Faster multi-file documents: each command keeps a cache of file text, include lists, the main file's `%#+PROPERTY` lines and resolved file names (`latex-babel-with-lookup-cache`). Entries are keyed by modification time and size, or by a buffer's edit counter, so a file that changes is read again. On a test document of 31 files and 1,200 blocks, running one chapter went from 1.9 to 0.76 seconds and tangling the whole document from 1.75 to 0.72 seconds.
+- Less hidden state: weaving passes its warnings and the list of project files as return values and arguments instead of through variables, the unused `latex-babel--no-shebang` is gone, and the remaining context variables are listed in one "Dynamic context" section of latex-babel-project.el.
 
 ## 0.9.0 (2026-12-14)
 

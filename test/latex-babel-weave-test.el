@@ -82,6 +82,16 @@
     (should (string-match-p "lonely has :exports results but no results"
                             (car latex-babel-weave-warnings)))))
 
+(ert-deftest latex-babel-test-weave-text-returns-warnings ()
+  "The internal weave returns its warnings instead of setting a variable."
+  (latex-babel-test-with-buffer
+      "%#+name: lonely\n%#+header: :exports results\n\\begin{minted}{elisp}\n1\n\\end{minted}\n"
+    (let* ((latex-babel-weave-warnings 'untouched)
+           (woven (latex-babel--weave-text nil nil)))
+      (should (stringp (car woven)))
+      (should (= 1 (length (cdr woven))))
+      (should (eq latex-babel-weave-warnings 'untouched)))))
+
 (ert-deftest latex-babel-test-weave-noweb-export ()
   "Noweb references expand with :noweb yes and vanish with strip-export."
   (latex-babel-test-with-buffer

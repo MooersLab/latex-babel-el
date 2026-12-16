@@ -33,13 +33,50 @@
 
 (defvar TeX-master)
 
+;;; Dynamic context
+;;
+;; A few variables carry facts about the command that is running from
+;; the function that knows them to functions far below it.  Each is
+;; bound with `let' (never set globally), so it is gone when the command
+;; ends.  This list is the whole set; add a new one here, or better,
+;; pass the value as an argument.
+;;
+;;   `latex-babel-active-master'      The main file while a command walks
+;;                                    the files of a document.  Bound by
+;;                                    execute-project, weave and
+;;                                    `latex-babel-project-map'/-find; read
+;;                                    by `latex-babel-master-file'.
+;;   `latex-babel-source-file'        Buffer-local, not dynamic: the file a
+;;                                    temporary buffer holds.  Set by
+;;                                    `latex-babel-with-file-buffer' and
+;;                                    weave; read by
+;;                                    `latex-babel-current-file'.
+;;   `latex-babel--lookup-cache'      The per-command cache (see below).
+;;                                    Bound by
+;;                                    `latex-babel-with-lookup-cache'.
+;;   `latex-babel--document-directory' (latex-babel-exec.el) The folder of
+;;                                    the document whose block is running,
+;;                                    so a block reached through :var still
+;;                                    writes :file results relative to the
+;;                                    document that asked for it.  Bound by
+;;                                    `latex-babel-execute-src-block'.
+;;   `latex-babel--ref-stack' and     (latex-babel-ref.el and
+;;   `latex-babel--noweb-stack'       latex-babel-noweb.el) The names being
+;;                                    resolved, to report a circular
+;;                                    reference instead of looping.
+;;
+;; `latex-babel-weave-warnings' is not context: it is a report of the
+;; last weave for the user to read.
+
 (defvar latex-babel-active-master nil
   "While latex-babel works through the files of a document, its main file.
 A chapter file without a %!TEX root comment then still knows the main
-file it belongs to.")
+file it belongs to.  Bind it with `let'; see \"Dynamic context\" in
+latex-babel-project.el.")
 
 (defvar-local latex-babel-source-file nil
-  "In a temporary buffer that holds a file of the document, that file.")
+  "In a temporary buffer that holds a file of the document, that file.
+`latex-babel-current-file' returns it when the buffer visits no file.")
 
 (defcustom latex-babel-project-lookup t
   "Whether :var and noweb references look in the other files of the document.

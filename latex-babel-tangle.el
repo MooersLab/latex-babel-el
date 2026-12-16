@@ -142,15 +142,12 @@ blocks whose target is that file."
     (mapcar (lambda (entry) (cons (car entry) (nreverse (cdr entry))))
             (nreverse table))))
 
-(defvar latex-babel--no-shebang nil
-  "Non-nil while tangled text is collected without its shebang line.")
-
 (defun latex-babel--tangle-file-text (entries doc-name)
   "Return the text of one tangled file made from ENTRIES.
-DOC-NAME is the document file name used in link comments."
-  (let* ((first-params (nth 1 (car entries)))
-         (shebang (cdr (assq :shebang first-params)))
-         (parts nil))
+DOC-NAME is the document file name used in link comments.  The text
+has no shebang line; `latex-babel--write-tangled' adds it once per
+target file."
+  (let ((parts nil))
     (dolist (entry entries)
       (pcase-let* ((`(,block ,params ,index) entry)
                    (lang (latex-babel-block-lang block))
@@ -174,10 +171,7 @@ DOC-NAME is the document file name used in link comments."
                            "\n")
                  ""))
               parts)))
-    (concat (if (and shebang (not (string-empty-p shebang)) (not latex-babel--no-shebang))
-                (concat shebang "\n")
-              "")
-            (apply #'concat (nreverse parts)))))
+    (apply #'concat (nreverse parts))))
 
 (defun latex-babel--tangle-pieces (&optional only-file)
   "Return the tangled text of the current buffer, one piece per target.
@@ -185,8 +179,7 @@ Each piece is (FILE PARAMS TEXT), where FILE is the absolute target,
 PARAMS are the first block's parameters, and TEXT has no shebang.
 ONLY-FILE is as in `latex-babel-tangle-collect'."
   (let ((doc (latex-babel-current-file))
-        (docdir (latex-babel-document-directory))
-        (latex-babel--no-shebang t))
+        (docdir (latex-babel-document-directory)))
     (mapcar (lambda (group)
               (let ((file (expand-file-name (car group) docdir)))
                 (list file (nth 1 (cadr group))

@@ -76,7 +76,10 @@ again.  The runs happen in a copy, so the document is not changed."
   :group 'latex-babel)
 
 (defvar latex-babel-weave-warnings nil
-  "Warnings from the last weave, such as blocks whose results are missing.")
+  "Warnings from the last weave, such as blocks whose results are missing.
+This is a report for the user and for `latex-babel-weave-batch'.  The
+weaving functions pass warnings to each other as return values, not
+through this variable.")
 
 ;;; Helpers
 
@@ -134,22 +137,18 @@ when the body is shown as written."
 
 ;;; Weaving
 
-(defvar latex-babel--weave-project-files nil
-  "While a document of several files is woven, the true names of its files.
-Include commands that name one of these files are pointed at the
-woven version of that file.")
-
 (defun latex-babel--woven-include-name (name)
   "Return the name to write in an include command in place of NAME."
   (let ((ext (file-name-extension name)))
     (concat (file-name-sans-extension name) latex-babel-weave-suffix
             (if (member ext '(nil "")) "" (concat "." ext)))))
 
-(defun latex-babel--rewrite-includes (dir)
+(defun latex-babel--rewrite-includes (dir project-files)
   "Point include commands in the buffer at woven files.
-Only commands that name a file of the document being woven change.
-DIR is the main file's folder, which LaTeX reads names from."
-  (when latex-babel--weave-project-files
+Only commands that name one of PROJECT-FILES, the true names of the
+files of the document being woven, change.  DIR is the main file's
+folder, which LaTeX reads names from."
+  (when project-files
     (let ((re (latex-babel-include-regexp))
           (case-fold-search nil))
       (goto-char (point-min))
@@ -160,14 +159,26 @@ DIR is the main file's folder, which LaTeX reads names from."
               (arg-end (match-end 1)))
           (unless (latex-babel-commented-out-p beg)
             (when (member (file-truename (latex-babel-resolve-include name dir))
-                          latex-babel--weave-project-files)
+                          project-files)
               (goto-char arg-beg)
               (delete-region arg-beg arg-end)
               (insert (latex-babel--woven-include-name name)))))))))
 
 (defun latex-babel-weave-string (&optional evaluate)
   "Return the woven text of the current buffer.
-With EVALUATE, run the blocks first, in a copy of the buffer."
+With EVALUATE, run the blocks first, in a copy of the buffer.  The
+weave's warnings are put in `latex-babel-weave-warnings' for display."
+  (let ((woven (latex-babel--weave-text evaluate nil)))
+    (setq latex-babel-weave-warnings (cdr woven))
+    (car woven)))
+
+(defun latex-babel--weave-text (evaluate project-files)
+  "Weave the current buffer and return (TEXT . WARNINGS).
+With EVALUATE, run the blocks first, in a copy of the buffer.
+PROJECT-FILES, when non-nil, are the true names of the files of a
+document of several files, whose include commands are pointed at the
+woven files.  WARNINGS is a list of strings, such as blocks whose
+results are missing."
   (let ((text (buffer-substring-no-properties (point-min) (point-max)))
         (dir default-directory)
         (file (latex-babel-current-file))
@@ -177,58 +188,58 @@ With EVALUATE, run the blocks first, in a copy of the buffer."
       (insert text)
       (setq default-directory dir)
       (setq latex-babel-source-file file)
-      (progn
-        (when evaluate
-          (latex-babel--evaluate-for-export))
-        ;; First pass: decide every edit while all blocks are intact.
-        (let ((edits nil))
-          (latex-babel-map-src-blocks
-           (lambda (block)
-             (let* ((params (latex-babel-block-raw-params block))
-                    (exports (or (cdr (assq :exports params)) "code"))
-                    (region (latex-babel-result-region block))
-                    (show-code (member exports '("code" "both")))
-                    (show-results (member exports '("results" "both"))))
-               (unless (member exports '("code" "results" "both" "none"))
-                 (user-error "Unknown :exports %s; use code, results, both or none" exports))
-               (when (and show-results (null region)
-                          (not (member "none" (split-string (or (cdr (assq :results params)) "")))))
-                 (push (format "line %d: %s block%s has :exports %s but no results"
-                               (line-number-at-pos (latex-babel-block-begin block))
-                               (latex-babel-block-lang block)
-                               (let ((n (latex-babel-block-name block)))
-                                 (if n (format " %s" n) ""))
-                               exports)
-                       warnings))
-               (when (and region (not show-results))
-                 (push (cons (latex-babel--line-region (car region) (cdr region)) "") edits))
-               (if show-code
-                   (let ((body (latex-babel--export-body block params)))
-                     (when body
-                       (push (cons (cons (latex-babel-block-body-begin block)
-                                         (latex-babel-block-body-end block))
-                                   (if (string-empty-p body) "" (concat body "\n")))
-                             edits)))
-                 (push (cons (latex-babel--line-region
-                              (latex-babel-block-header-begin block)
-                              (latex-babel-block-end block))
-                             "")
-                       edits)))))
-          ;; Second pass: apply the edits from the bottom up.
-          (dolist (edit (sort edits (lambda (a b) (> (caar a) (caar b)))))
-            (delete-region (caar edit) (cdar edit))
-            (goto-char (caar edit))
-            (insert (cdr edit))))
-        ;; Remove every remaining %#+ comment line.
-        (goto-char (point-min))
-        (while (re-search-forward "^[ \t]*%#\\+.*\n?" nil t)
-          (replace-match ""))
-        (latex-babel--rewrite-includes (if master (file-name-directory master) dir))
-        (setq latex-babel-weave-warnings (nreverse warnings))
-        (concat "% Woven by latex-babel"
-                (if file (concat " from " (file-name-nondirectory file)) "")
-                ".  Edit the source document, not this file.\n"
-                (buffer-string))))))
+      (when evaluate
+        (latex-babel--evaluate-for-export))
+      ;; First pass: decide every edit while all blocks are intact.
+      (let ((edits nil))
+        (latex-babel-map-src-blocks
+         (lambda (block)
+           (let* ((params (latex-babel-block-raw-params block))
+                  (exports (or (cdr (assq :exports params)) "code"))
+                  (region (latex-babel-result-region block))
+                  (show-code (member exports '("code" "both")))
+                  (show-results (member exports '("results" "both"))))
+             (unless (member exports '("code" "results" "both" "none"))
+               (user-error "Unknown :exports %s; use code, results, both or none" exports))
+             (when (and show-results (null region)
+                        (not (member "none" (split-string (or (cdr (assq :results params)) "")))))
+               (push (format "line %d: %s block%s has :exports %s but no results"
+                             (line-number-at-pos (latex-babel-block-begin block))
+                             (latex-babel-block-lang block)
+                             (let ((n (latex-babel-block-name block)))
+                               (if n (format " %s" n) ""))
+                             exports)
+                     warnings))
+             (when (and region (not show-results))
+               (push (cons (latex-babel--line-region (car region) (cdr region)) "") edits))
+             (if show-code
+                 (let ((body (latex-babel--export-body block params)))
+                   (when body
+                     (push (cons (cons (latex-babel-block-body-begin block)
+                                       (latex-babel-block-body-end block))
+                                 (if (string-empty-p body) "" (concat body "\n")))
+                           edits)))
+               (push (cons (latex-babel--line-region
+                            (latex-babel-block-header-begin block)
+                            (latex-babel-block-end block))
+                           "")
+                     edits)))))
+        ;; Second pass: apply the edits from the bottom up.
+        (dolist (edit (sort edits (lambda (a b) (> (caar a) (caar b)))))
+          (delete-region (caar edit) (cdar edit))
+          (goto-char (caar edit))
+          (insert (cdr edit))))
+      ;; Remove every remaining %#+ comment line.
+      (goto-char (point-min))
+      (while (re-search-forward "^[ \t]*%#\\+.*\n?" nil t)
+        (replace-match ""))
+      (latex-babel--rewrite-includes (if master (file-name-directory master) dir)
+                                     project-files)
+      (cons (concat "% Woven by latex-babel"
+                    (if file (concat " from " (file-name-nondirectory file)) "")
+                    ".  Edit the source document, not this file.\n"
+                    (buffer-string))
+            (nreverse warnings)))))
 
 ;;;###autoload
 (defun latex-babel-weave (&optional evaluate)
@@ -245,8 +256,7 @@ it includes, and return the name of the main file's woven version."
           (files (if (latex-babel-project-multi-file-p)
                      (latex-babel-project-files)
                    (list (latex-babel-current-file))))
-          (latex-babel--weave-project-files
-           (and (cdr files) (mapcar #'file-truename files)))
+          (project-files (and (cdr files) (mapcar #'file-truename files)))
           (latex-babel-active-master (and (cdr files) (car files)))
           (here (latex-babel-current-file))
           (buf (current-buffer))
@@ -255,9 +265,9 @@ it includes, and return the name of the main file's woven version."
      (dolist (file files)
        (let* ((out (latex-babel-woven-file-name file))
               (weave (lambda ()
-                       (let ((text (latex-babel-weave-string evaluate)))
-                         (with-temp-file out (insert text))
-                         (dolist (w latex-babel-weave-warnings)
+                       (let ((woven (latex-babel--weave-text evaluate project-files)))
+                         (with-temp-file out (insert (car woven)))
+                         (dolist (w (cdr woven))
                            (push (if (cdr files)
                                      (concat (file-name-nondirectory file) ", " w)
                                    w)

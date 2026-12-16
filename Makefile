@@ -34,7 +34,7 @@ ELS = latex-babel-project.el latex-babel-async.el latex-babel-parse.el latex-bab
 # The polymode file is compiled and checked only when polymode is found.
 ELS += $(if $(POLYMODE_DIR),latex-babel-polymode.el)
 
-.PHONY: all test test-r compile checkdoc lint deps clean where-ess
+.PHONY: all test test-r compile checkdoc lint deps clean where-ess texi info
 
 all: compile test
 
@@ -67,6 +67,17 @@ lint:
 # machine the Makefile finds the packages you already have.
 deps:
 	$(EMACS) -Q --batch -l test/install-deps.el
+
+# The Info manual.  "make texi" remakes doc/latex-babel.texi from
+# README.md (needs pandoc); "make info" builds doc/latex-babel.info from
+# it (needs makeinfo, from Texinfo).
+texi:
+	sh doc/readme-to-texi.sh
+
+info: doc/latex-babel.info
+
+doc/latex-babel.info: doc/latex-babel.texi
+	makeinfo --no-split $< -o $@
 
 clean:
 	rm -f *.elc test/*.elc

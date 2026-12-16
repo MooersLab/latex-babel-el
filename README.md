@@ -5,7 +5,7 @@
 [![Images: CC BY 4.0](https://img.shields.io/badge/Images-CC%20BY%204.0-lightgrey.svg)](images/LICENSE)
 [![Emacs 29.1+](https://img.shields.io/badge/Emacs-29.1%2B-7F5AB6.svg?logo=gnu-emacs&logoColor=white)](https://www.gnu.org/software/emacs/)
 [![Org 9.6+](https://img.shields.io/badge/Org-9.6%2B-77AA99.svg)](https://orgmode.org/)
-[![Version](https://img.shields.io/badge/version-0.11.0-green.svg)](latex-babel.el)
+[![Version](https://img.shields.io/badge/version-0.12.0-green.svg)](latex-babel.el)
 
 As part of our long-term program to make LaTeX more attractive to Org mode users by including convenient Org mode features, we created this package to support polyglot literate programming in LaTeX.
 This is probably the most significant component of our long-term program.
@@ -19,7 +19,9 @@ Org-babel-style literate programming in LaTeX buffers.
 Write a `minted`, `lstlisting`, `Verbatim` or `lbsrc` block in a `.tex` file, press `C-c C-c` inside it, and the results appear below the block.
 The package reuses the language backends that ship with Org (`ob-python`, `ob-R`, `ob-shell` and the rest), so every language that org-babel supports works here.
 
-Status: version 0.11.0, phases 1 to 9 of the plan in `latex-babel-el-plan.org`, plus Jupyter kernels.
+Status: version 0.12.0, phases 1 to 10 of the plan in `latex-babel-el-plan.org`, plus Jupyter kernels and `:async`.
+Every org-babel feature in the comparison with Org 9.8 is now supported or partly supported.
+The manual is also available in Info: see [The Info manual](#the-info-manual).
 See `examples/demo.tex` for a document that was run with `latex-babel-execute-buffer`.
 
 ## Table of contents
@@ -30,6 +32,7 @@ See `examples/demo.tex` for a document that was run with `latex-babel-execute-bu
   - [use-package with :vc](#use-package-with-vc-emacs-30-or-newer)
   - [straight.el](#straightel)
   - [Manual installation](#manual-installation)
+  - [The Info manual](#the-info-manual)
 - [Keys in `latex-babel-mode`](#keys-in-latex-babel-mode)
 - [How it compares with knitr and PythonTeX](#how-it-compares-with-knitr-and-pythontex)
 - [What results look like](#what-results-look-like)
@@ -194,6 +197,20 @@ With a local clone, add it to the load path instead.
 `C-c , m` (`latex-babel-compile`) tells LaTeX to look in that folder, so nothing else is needed there.
 For AUCTeX or latexmk runs outside Emacs, `M-x latex-babel-copy-sty` copies the style file next to the document.
 `latex-babel-sty-file` returns its full name, if you prefer to add the folder to `TEXINPUTS` yourself.
+
+### The Info manual
+
+This README is also an Info manual, `doc/latex-babel.info`, so you can read it inside Emacs with `C-h i`.
+A package installed from MELPA puts the manual in the Info directory, so `C-h i m latex-babel RET` opens it.
+With straight.el or a local clone, add the `doc` folder to the Info path:
+
+```elisp
+(with-eval-after-load 'info
+  (add-to-list 'Info-directory-list "/path/to/latex-babel-el/doc/"))
+```
+
+You can also open the file once with `C-u C-h i` and its path.
+`make texi` remakes `doc/latex-babel.texi` from this README with pandoc, and `make info` builds the Info file from it with makeinfo.
 
 ## Keys in `latex-babel-mode`
 
@@ -465,7 +482,7 @@ Weaving, `latex-babel-compile` and `C-c , B` always run `:async` blocks at once,
 `C-c , b` starts each `:async` block in the background and goes on with the next block.
 `:cache`, `:post`, `:file`, `:results append` and `:results prepend` work as for other blocks; with `append` or `prepend` no placeholder is written, so the old results stay in place.
 Text that you type above or below the block while it runs is kept.
-If the code signals an error, the placeholder goes away and the message area shows the error.
+If the code signals an error, or you stop the block, the earlier results come back and the message area says what happened.
 `C-c , K` (`latex-babel-async-cancel`) stops every block that is still running.
 In a batch script, call `(latex-babel-async-wait)` before you save the file.
 
@@ -784,7 +801,7 @@ It leaves out `latex-babel-polymode.el`, because MELPA requires every dependency
 
 | Version | Changes | Date |
 |:--------|:--------|:-----|
-| Unreleased | `:async yes` runs a block in a second Emacs and writes its results when it is done; blocks with a `:session` still run in your Emacs. `C-c , K` stops running blocks. 186 tests. Phase 10, nine more org-babel features: `:file-mode`; `:results drawer` and `:file-desc`; running the blocks of one section (`C-c , s`); going to, marking and splitting blocks (`C-c , g`, `h`, `d`); block info and a header check (`C-c , I`, `C`); the Library of Babel; header-argument completion and a block template (`C-c , j`, `<`); a jump from tangled code back to the document; and `:comments org`. | |
+| 0.12.0 | Phase 10, nine more org-babel features: `:file-mode`; `:results drawer` and `:file-desc`; running the blocks of one section (`C-c , s`); going to, marking and splitting blocks (`C-c , g`, `h`, `d`); block info and a header check (`C-c , I`, `C`); the Library of Babel; header-argument completion and a block template (`C-c , j`, `<`); a jump from tangled code back to the document; and `:comments org`. `:async yes` runs a block in a second Emacs and writes its results when it is done, while blocks with a `:session` still run in your Emacs; `C-c , K` stops running blocks. Fixes from the second maintainability review: buffer, section and project runs skip blocks with no language; a failed or cancelled `:async` run restores the old results; a `%#+CALL:` line on a `:cache yes` block keeps its own hash and does not rerun; sessions start in the folder where their blocks run; every kind of run goes through one function, `latex-babel-evaluate`; session commands moved to the new latex-babel-session.el; tests follow the source files. New Info manual (`C-h i m latex-babel`). 195 tests. | 2026-12-16 |
 | 0.11.0 | Phase 9: `:wrap` picks the results environment per block. `:post` passes results through another named block with `*this*`. `:results append` and `prepend` keep earlier results. `%#+CALL:` lines run a named block with new arguments, and `\lbcall{name(args)}` does the same inline. 157 tests. | 2026-12-15 |
 | 0.10.0 | Maintainability pass. Fixes: inline calls now run from top to bottom, and `:eval never` set in `%#+PROPERTY` or on an inline call no longer stops `latex-babel-execute-buffer`. Detangle and the edit buffer now keep the indentation of a block whose first line is indented more than the rest. One `:eval` check, one header-argument merge, one marker-based block walker, one indentation rule and shared regexps replace duplicated code. The load order between files goes one way, and names shared across files are public. A per-command cache makes multi-file documents about 2.5 times faster. The package byte-compiles again on Emacs 30 and later, so CI passes on every Emacs version it tests. 134 tests. | 2026-12-15 |
 | 0.9.0 | Jupyter kernels through emacs-jupyter: `jupyter` and `jupyter-LANG` blocks run synchronously in a hidden Org buffer, and their Org text results go into a minted `org` block. New `:results org`. GIF of the Jupyter workflow. 125 tests. | 2026-12-14 |

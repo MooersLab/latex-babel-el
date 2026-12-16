@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026 Blaine Mooers
 
 ;; Author: Blaine Mooers <blaine-mooers@ou.edu>
-;; Version: 0.11.0
+;; Version: 0.12.0
 ;; Package-Requires: ((emacs "29.1") (org "9.6"))
 ;; Keywords: tex, tools, languages
 ;; URL: https://github.com/MooersLab/latex-babel-el
@@ -52,6 +52,13 @@
 ;; such as :lang jupyter-python :session py.  Such blocks run in a
 ;; hidden Org buffer, and their Org text results are written into a
 ;; \begin{minted}{org} block.
+;;
+;; A block with :async yes runs in a second Emacs, so you can keep
+;; writing while it works; C-c , K stops it.  Blocks with a :session
+;; run in this Emacs.
+;;
+;; The full manual is in Info: C-h i m latex-babel RET.  Its source,
+;; doc/latex-babel.texi, is made from README.md.
 
 ;;; Code:
 

@@ -3,7 +3,11 @@
 All notable changes to latex-babel-el are listed here.
 Versions follow the phases of `latex-babel-el-plan.org`.
 
-## Unreleased
+## 0.12.0 (2026-12-16)
+
+Phase 10, `:async`, the fixes from the second maintainability review and a new Info manual.
+
+- New Info manual, doc/latex-babel.texi, built into doc/latex-babel.info by `make info`. Read it with `C-h i m latex-babel` once the doc folder is on `Info-directory-list`, or with `C-u C-h i doc/latex-babel.info`.
 
 `:async`, the tenth missing org-babel feature.
 

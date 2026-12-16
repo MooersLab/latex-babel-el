@@ -1,0 +1,1031 @@
+\input texinfo
+@setfilename latex-babel.info
+@settitle latex-babel 0.12.0
+@dircategory Emacs
+@direntry
+* latex-babel: (latex-babel).   Org-babel style literate programming in LaTeX.
+@end direntry
+
+@copying
+This manual is for latex-babel-el, version 0.12.0.  It is made from
+the package's README.md by doc/readme-to-texi.sh.
+
+Copyright @copyright{} 2026 Blaine Mooers.  The manual is released
+under the GNU General Public License, version 3 or later, like the
+package.
+@end copying
+@documentencoding UTF-8
+
+@ifnottex
+@paragraphindent 0
+@end ifnottex
+@titlepage
+@title latex-babel
+@subtitle Org-babel style literate programming in LaTeX, version 0.12.0
+@author Blaine Mooers
+@page
+@vskip 0pt plus 1filll
+@insertcopying
+@end titlepage
+
+@node Top
+@top latex-babel 0.12.0
+
+As part of our long-term program to make LaTeX more attractive to Org mode users by including convenient Org mode features, we created this package to support polyglot literate programming in LaTeX.
+This is probably the most significant component of our long-term program.
+Presently there is only support for single-language literate programming via pythontex.
+The LaTeX ecosystem needs support for polyglot literate programming.
+Our approach is limited in scope to the Emacs text editor.
+However, this package should run inside of VS Code through the scimax4vscode package by John Kitchin.
+Our approach builds on the approach used with org-babel for Org mode.
+
+Org-babel-style literate programming in LaTeX buffers.
+Write a @code{minted}, @code{lstlisting}, @code{Verbatim} or @code{lbsrc} block in a @code{.tex} file, press @code{C-c C-c} inside it, and the results appear below the block.
+The package reuses the language backends that ship with Org (@code{ob-python}, @code{ob-R}, @code{ob-shell} and the rest), so every language that org-babel supports works here.
+
+Status: version 0.12.0, phases 1 to 10 of the plan in @code{latex-babel-el-plan.org}, plus Jupyter kernels and @code{:async}.
+Every org-babel feature in the comparison with Org 9.8 is now supported or partly supported.
+The manual is also available in Info: see The Info manual.
+See @code{examples/demo.tex} for a document that was run with @code{latex-babel-execute-buffer}.
+
+@menu
+* Example::
+* Installation::
+* Keys in latex-babel-mode::
+* How it compares with knitr and PythonTeX::
+* What results look like::
+* Passing data with var::
+* Post-processing with post::
+* Calling a block again with %#+CALL::
+* The Library of Babel::
+* Finding checking and writing blocks::
+* File-wide defaults::
+* Sessions::
+* Running a block in the background with async::
+* Caching::
+* Noweb references::
+* Tangling::
+* Weaving and compiling::
+* Documents split over several files::
+* Editing a block with C-c '::
+* Inline code::
+* Jupyter kernels::
+* Polymode optional::
+* Tests::
+@end menu
+
+@node Example
+@chapter Example
+@anchor{#example}
+
+@verbatim
+%#+name: answer
+%#+header: :results output :session py
+\begin{minted}{python}
+x = 21
+print(x * 2)
+\end{minted}
+%#+RESULTS: answer
+\begin{lbresults}
+42
+\end{lbresults}
+@end verbatim
+
+The @code{%#+} lines are LaTeX comments, so the document compiles without Emacs.
+Load @code{latex-babel.sty} for the @code{lbsrc} and @code{lbresults} environments, or set @code{latex-babel-results-environment} to @code{"verbatim"}.
+
+@node Installation
+@chapter Installation
+@anchor{#installation}
+latex-babel needs Emacs 29.1 or newer and Org 9.6 or newer.
+Until the package is on MELPA, install it from GitHub with one of the methods below.
+
+@menu
+* use-package with vc Emacs 30 or newer::
+* straightel::
+* Manual installation::
+* Where LaTeX finds latex-babelsty::
+* The Info manual::
+@end menu
+
+@node use-package with vc Emacs 30 or newer
+@section use-package with :vc (Emacs 30 or newer)
+@anchor{#use-package-with-vc-emacs-30-or-newer}
+The built-in @code{:vc} keyword clones the repository, including @code{latex-babel.sty}.
+
+@verbatim
+(use-package latex-babel
+  :vc (:url "https://github.com/MooersLab/latex-babel-el" :rev :newest)
+  :hook ((LaTeX-mode latex-mode) . latex-babel-mode))
+@end verbatim
+
+On Emacs 29, run @code{M-x package-vc-install RET https://github.com/MooersLab/latex-babel-el RET} once.
+Once the package is on MELPA, @code{M-x package-install RET latex-babel RET} will do.
+
+@node straightel
+@section straight.el
+@anchor{#straightel}
+List @code{latex-babel.sty} in @code{:files}, so straight.el keeps the style file next to the code, where @code{latex-babel-compile} and @code{latex-babel-copy-sty} look for it.
+
+@verbatim
+(straight-use-package
+ '(latex-babel :type git :host github
+               :repo "MooersLab/latex-babel-el"
+               :files ("*.el" "latex-babel.sty")))
+(add-hook 'LaTeX-mode-hook #'latex-babel-mode)
+@end verbatim
+
+With use-package and straight.el together, the same recipe goes under @code{:straight}.
+
+@verbatim
+(use-package latex-babel
+  :straight (:type git :host github
+             :repo "MooersLab/latex-babel-el"
+             :files ("*.el" "latex-babel.sty"))
+  :hook ((LaTeX-mode latex-mode) . latex-babel-mode)
+  :config
+  (org-babel-do-load-languages 'org-babel-load-languages
+                               '((python . t) (R . t) (shell . t) (emacs-lisp . t))))
+@end verbatim
+
+@node Manual installation
+@section Manual installation
+@anchor{#manual-installation}
+With a local clone, add it to the load path instead.
+
+@verbatim
+(add-to-list 'load-path "/path/to/latex-babel-el")
+(require 'latex-babel)
+(org-babel-do-load-languages 'org-babel-load-languages
+                             '((python . t) (shell . t) (emacs-lisp . t)))
+(add-hook 'LaTeX-mode-hook #'latex-babel-mode)   ; AUCTeX
+(add-hook 'latex-mode-hook #'latex-babel-mode)   ; built-in mode
+@end verbatim
+
+@node Where LaTeX finds latex-babelsty
+@section Where LaTeX finds latex-babel.sty
+@anchor{#where-latex-finds-latex-babelsty}
+@code{latex-babel.sty} is installed with the Emacs Lisp files.
+@code{C-c , m} (@code{latex-babel-compile}) tells LaTeX to look in that folder, so nothing else is needed there.
+For AUCTeX or latexmk runs outside Emacs, @code{M-x latex-babel-copy-sty} copies the style file next to the document.
+@code{latex-babel-sty-file} returns its full name, if you prefer to add the folder to @code{TEXINPUTS} yourself.
+
+@node The Info manual
+@section The Info manual
+@anchor{#the-info-manual}
+This README is also an Info manual, @code{doc/latex-babel.info}, so you can read it inside Emacs with @code{C-h i}.
+A package installed from MELPA puts the manual in the Info directory, so @code{C-h i m latex-babel RET} opens it.
+With straight.el or a local clone, add the @code{doc} folder to the Info path:
+
+@verbatim
+(with-eval-after-load 'info
+  (add-to-list 'Info-directory-list "/path/to/latex-babel-el/doc/"))
+@end verbatim
+
+You can also open the file once with @code{C-u C-h i} and its path.
+@code{make texi} remakes @code{doc/latex-babel.texi} from this README with pandoc, and @code{make info} builds the Info file from it with makeinfo.
+
+@node Keys in latex-babel-mode
+@chapter Keys in @code{latex-babel-mode}
+@anchor{#keys-in-latex-babel-mode}
+@multitable {@code{C-u C-c C-c}} {Run the block, @code{%#+CALL:} line, @code{\lbinline} or @code{\lbcall} at point. Elsewhere, run the usual command.} 
+@headitem 
+Key
+ @tab Command
+@item 
+@code{C-c C-c}
+ @tab Run the block, @code{%#+CALL:} line, @code{\lbinline} or @code{\lbcall} at point. Elsewhere, run the usual command.
+@item 
+@code{C-c '}
+ @tab Edit the block at point in its language's mode. Elsewhere, run the usual command.
+@item 
+@code{C-u C-c C-c}
+ @tab Run the block even when its cached results are up to date.
+@item 
+@code{C-c , e}
+ @tab @code{latex-babel-execute-src-block}
+@item 
+@code{C-c , b}
+ @tab @code{latex-babel-execute-buffer} (blocks and @code{%#+CALL:} lines in order; skips @code{:eval never})
+@item 
+@code{C-c , n}
+ @tab @code{latex-babel-next-src-block}
+@item 
+@code{C-c , p}
+ @tab @code{latex-babel-previous-src-block}
+@item 
+@code{C-c , k}
+ @tab @code{latex-babel-remove-result} (also on a @code{%#+CALL:} line)
+@item 
+@code{C-c , z}
+ @tab @code{latex-babel-switch-to-session} (@code{C-u} loads @code{:var} values first)
+@item 
+@code{C-c , l}
+ @tab @code{latex-babel-load-in-session} (send the block to its session)
+@item 
+@code{C-c , c}
+ @tab @code{latex-babel-clear-cache}
+@item 
+@code{C-c , t}
+ @tab @code{latex-babel-tangle} (@code{C-u} tangles to one file only)
+@item 
+@code{C-c , w}
+ @tab @code{latex-babel-weave} (@code{C-u} runs the blocks first)
+@item 
+@code{C-c , m}
+ @tab @code{latex-babel-compile} (weave, then latexmk; @code{C-u} runs blocks first)
+@item 
+@code{C-c , v}
+ @tab @code{latex-babel-expand-src-block} (show the block with noweb expanded)
+@item 
+@code{C-c , i}
+ @tab @code{latex-babel-execute-inline-buffer} (run every inline call)
+@item 
+@code{C-c , B}
+ @tab @code{latex-babel-execute-project} (run every file of the document)
+@item 
+@code{C-c , T}
+ @tab @code{latex-babel-tangle-project} (tangle every file of the document)
+@item 
+@code{C-c , f}
+ @tab @code{latex-babel-find-master-file} (visit the main file)
+@item 
+@code{C-c , s}
+ @tab @code{latex-babel-execute-section} (run the blocks of the current @code{\section}, with its subsections)
+@item 
+@code{C-c , g}
+ @tab @code{latex-babel-goto-named-src-block} (jump to a block by name, in any file of the document)
+@item 
+@code{C-c , h}
+ @tab @code{latex-babel-mark-block} (mark the code of the block)
+@item 
+@code{C-c , d}
+ @tab @code{latex-babel-demarcate-block} (split the block at point; outside a block, insert one)
+@item 
+@code{C-c , I}
+ @tab @code{latex-babel-view-src-block-info} (name, language and header arguments)
+@item 
+@code{C-c , C}
+ @tab @code{latex-babel-check-src-block} (look for unknown header arguments)
+@item 
+@code{C-c , j}
+ @tab @code{latex-babel-insert-header-arg} (add a header argument with completion)
+@item 
+@code{C-c , <}
+ @tab @code{latex-babel-insert-src-block} (insert an empty block)
+@item 
+@code{C-c , K}
+ @tab @code{latex-babel-async-cancel} (stop every @code{:async} block that is running)
+@item 
+@code{M-TAB}
+ @tab @code{completion-at-point} completes header arguments on @code{%#+header:} lines
+@end multitable
+
+@node How it compares with knitr and PythonTeX
+@chapter How it compares with knitr and PythonTeX
+@anchor{#how-it-compares-with-knitr-and-pythontex}
+@multitable {latex-babel} {R first, others through engines} {in Emacs, block by block, or at weave time} {the @code{.tex} source itself} 
+@headitem 
+Tool
+ @tab Languages
+ @tab Where code runs
+ @tab Results live in
+@item 
+knitr
+ @tab R first, others through engines
+ @tab when the @code{.Rnw} file is knitted
+ @tab the generated @code{.tex}
+@item 
+PythonTeX
+ @tab Python, plus a few others
+ @tab during the LaTeX run
+ @tab PythonTeX's cache
+@item 
+latex-babel
+ @tab every org-babel language
+ @tab in Emacs, block by block, or at weave time
+ @tab the @code{.tex} source itself
+@end multitable
+
+Because the results are written into the document, a co-author without Emacs can still compile it.
+
+@node What results look like
+@chapter What results look like
+@anchor{#what-results-look-like}
+@multitable {@code{:results raw}, @code{latex} or @code{drawer}} {@code{\includegraphics} (@code{:width}, @code{:caption}, @code{:label} add options; @code{:file-desc} is the caption when there is no @code{:caption})} 
+@headitem 
+Value or header
+ @tab Inserted LaTeX
+@item 
+string, number, @code{:results output}
+ @tab @code{lbresults} verbatim environment
+@item 
+list of lists, @code{:results table}
+ @tab booktabs @code{tabular} (header row when the second row is @code{hline})
+@item 
+table plus @code{:caption} or @code{:label}
+ @tab @code{table} float with @code{\centering}, @code{\caption} and @code{\label}
+@item 
+@code{:results list}
+ @tab @code{itemize}
+@item 
+@code{:results raw}, @code{latex} or @code{drawer}
+ @tab the text itself, between @code{%#+begin_raw_results} fences
+@item 
+@code{:results file :file x.png}
+ @tab @code{\includegraphics} (@code{:width}, @code{:caption}, @code{:label} add options; @code{:file-desc} is the caption when there is no @code{:caption})
+@item 
+@code{:file-mode o755}
+ @tab the file gets those permissions, as with @code{chmod 755}
+@item 
+@code{:results file :file x.tex}
+ @tab @code{\input@{x@}}
+@item 
+@code{:results file :file x.txt}
+ @tab @code{\VerbatimInput@{x.txt@}}
+@item 
+@code{:results silent} or @code{none}
+ @tab nothing in the buffer
+@item 
+@code{:wrap ENV} or @code{:wrap ENV ARG}
+ @tab text results in @code{\begin@{ENV@}@{ARG@}}; tables, lists and files inside @code{\begin@{ENV@}}
+@item 
+@code{:results append} or @code{prepend}
+ @tab new results joined to the old ones instead of replacing them
+@end multitable
+
+Table cells are escaped for LaTeX. Set @code{latex-babel-escape-table-cells} to nil when cells hold LaTeX markup on purpose.
+
+LaTeX has no drawers, so @code{:results drawer} writes the same raw fences as @code{:results raw}.
+Write @code{:file-mode} as @code{o755} or @code{#o755}, or as Org's @code{(identity #o755)}.
+A bare @code{755} also works, because Org reads it as the decimal number 755, which is no file mode, and latex-babel reads such a number as octal.
+
+@menu
+* Choosing the environment with wrap::
+* Keeping old results with results append::
+@end menu
+
+@node Choosing the environment with wrap
+@section Choosing the environment with @code{:wrap}
+@anchor{#choosing-the-environment-with-wrap}
+@code{:wrap} lets one block pick its own results environment, as @code{#+begin_ENV} does in Org.
+@code{latex-babel-results-environment} stays the default for every other block.
+
+@verbatim
+%#+header: :results output :wrap minted python
+\begin{minted}{python}
+print("def f(x):\n    return 2 * x")
+\end{minted}
+%#+RESULTS:
+\begin{minted}{python}
+def f(x):
+    return 2 * x
+\end{minted}
+@end verbatim
+
+@itemize
+@item
+A bare @code{:wrap} uses @code{latex-babel-results-environment} (by default @code{lbresults}).
+@item
+@code{:wrap ENV} writes @code{\begin@{ENV@}}, and @code{:wrap ENV ARG} writes @code{\begin@{ENV@}@{ARG@}}.
+@item
+Text that starts with @code{[} or @code{@{} is copied as it is, so @code{:wrap Verbatim[frame=single]} and @code{:wrap minted[linenos]@{python@}} keep their options.
+@item
+Text results (output, values, @code{:results raw} and Org text) go straight into the environment without escaping, so pick a verbatim environment for program output.
+@item
+Tables, lists and figures are formatted as usual and then placed inside the environment, so @code{:wrap center} centers a booktabs table.
+@end itemize
+
+@node Keeping old results with results append
+@section Keeping old results with @code{:results append}
+@anchor{#keeping-old-results-with-results-append}
+With @code{:results append}, each run adds its results below the old ones instead of replacing them, like adding a line to a lab notebook instead of tearing out the page.
+@code{:results prepend} puts the newest results first.
+The results of one block stay one piece of LaTeX, so latex-babel can still find, replace and read them.
+
+@itemize
+@item
+Two booktabs tables with the same columns become one table, and the new rows go below (or above) the old rows.
+@item
+Two results in the same environment, such as two @code{lbresults} outputs or two @code{itemize} lists, share one environment.
+@item
+Results of different kinds go together between @code{%#+begin_raw_results} and @code{%#+end_raw_results} fences.
+@end itemize
+
+Change the header back to @code{:results replace}, or leave out append, to replace everything with one fresh result.
+
+@node Passing data with var
+@chapter Passing data with @code{:var}
+@anchor{#passing-data-with-var}
+
+@verbatim
+%#+name: measurements
+\begin{tabular}{lr}
+\toprule
+sample & value \\
+\midrule
+A & 1.5 \\
+\bottomrule
+\end{tabular}
+
+%#+header: :var data=measurements :colnames yes
+\begin{minted}{python}
+[[name, 2 * v] for name, v in data]
+\end{minted}
+@end verbatim
+
+A @code{:var} value can be a literal (@code{n=5}, @code{s="text"}, @code{l='(1 2)}), the name of a source block (the block runs), the name of a @code{tabular} (also inside a @code{table} float), or the name on a @code{%#+RESULTS:} line.
+As in Org, @code{name(n=3)} passes arguments to a block and @code{name[1:2,0]} picks rows and columns.
+Circular references are caught.
+
+@node Post-processing with post
+@chapter Post-processing with @code{:post}
+@anchor{#post-processing-with-post}
+@code{:post} passes a block's result through a second named block before it is written, like a darkroom print that goes through one more bath before it is hung up.
+The value is a reference, as for @code{:var}, and the special value @code{*this*} stands for the first block's result.
+
+@verbatim
+%#+name: round-to
+%#+header: :var x=0 :var digits=2
+\begin{minted}{elisp}
+(/ (round (* x (expt 10 digits))) (float (expt 10 digits)))
+\end{minted}
+
+%#+header: :post round-to(x=*this*, digits=1)
+\begin{minted}{python}
+return 22 / 7
+\end{minted}
+%#+RESULTS:
+\begin{lbresults}
+3.1
+\end{lbresults}
+@end verbatim
+
+Arguments can also be given by position, as in @code{:post round-to(*this*, 1)}.
+The @code{:post} block can be in another file of the document, and its result is written with the first block's @code{:results}, @code{:wrap} and other header arguments.
+@code{*this*} has a value only inside the arguments of a @code{:post} reference; an Emacs Lisp @code{:post} block can also read the variable @code{*this*} directly.
+
+@node Calling a block again with %#+CALL
+@chapter Calling a block again with @code{%#+CALL:}
+@anchor{#calling-a-block-again-with-call}
+A @code{%#+CALL:} line runs a named block again with other arguments, as Org's @code{#+CALL:} does.
+It is a recipe card that says "make the soup from page 12, but with twice the salt".
+
+@verbatim
+%#+name: square
+%#+header: :var x=2
+\begin{minted}{python}
+return x * x
+\end{minted}
+
+%#+CALL: square(x=4)
+%#+RESULTS: square(x=4)
+\begin{lbresults}
+16
+\end{lbresults}
+@end verbatim
+
+Press @code{C-c C-c} on the CALL line to run it.
+The results get their own @code{%#+RESULTS:} line named after the call, so several calls of one block keep separate results.
+The full syntax is Org's, @code{%#+CALL: NAME[INSIDE-HEADER](ARGUMENTS) END-HEADER}, as in @code{%#+CALL: square[:results raw](5) :wrap center}.
+Arguments are @code{NAME=VALUE} pairs or plain values that fill the block's @code{:var} arguments in order, and the parentheses may be left out when there are none.
+The named block can be in another file of the document, or named as @code{FILE.tex:NAME}.
+
+@code{C-c , b} runs source blocks and CALL lines together from top to bottom, so a CALL line sees fresh results from the blocks above it.
+A call to a block with @code{:eval never} is skipped.
+Weaving drops the CALL line and keeps its results, as Org exports the results of a call.
+CALL lines always run; @code{:cache yes} on the named block does not apply to them yet.
+
+To call a named block in the middle of a sentence, use @code{\lbcall}, Org's @code{call_name()}:
+
+@verbatim
+The area is \lbcall{square(x=3)}\lbresult{9} square meters.
+@end verbatim
+
+@code{C-c C-c} on @code{\lbcall} (or @code{C-c , i} for every inline call) writes the value into @code{\lbresult}.
+Header arguments go in an optional first argument, as in @code{\lbcall[:results raw]@{square(x=3)@}}.
+@code{latex-babel.sty} makes @code{\lbcall} print nothing, so the reader sees only the value.
+
+@node The Library of Babel
+@chapter The Library of Babel
+@anchor{#the-library-of-babel}
+The Library of Babel is a shelf of named blocks that every document can borrow from, like a lab's shared protocol binder.
+latex-babel reads the same shelf as Org, @code{org-babel-library-of-babel}, so one library serves Org files and LaTeX documents alike.
+
+@verbatim
+(latex-babel-lob-ingest "~/lib/library.org")  ; named blocks of an Org file
+(latex-babel-lob-ingest "~/lib/library.tex")  ; %#+name: blocks of a LaTeX file
+@end verbatim
+
+Put these lines in your init file, or run @code{M-x latex-babel-lob-ingest}; with no file, it adds the named blocks of the current buffer.
+A name that the document does not have, in any of its files, is then looked up in the library.
+That works for @code{:var}, @code{:post}, @code{%#+CALL:} lines and @code{\lbcall}.
+A library block runs in the document that asks for it, so its @code{:file} results and @code{:dir} start from that document's folder.
+A block in the document hides a library block with the same name.
+Library blocks are never cached, because they have no place in a buffer to keep results.
+
+@node Finding checking and writing blocks
+@chapter Finding, checking and writing blocks
+@anchor{#finding-checking-and-writing-blocks}
+These commands are the latex-babel forms of Org's @code{C-c C-v} commands.
+
+@itemize
+@item
+@code{C-c , s} runs every block, CALL line and inline call of the section at point, as Org's @code{org-babel-execute-subtree} does. The section starts at the nearest @code{\part}, @code{\chapter}, @code{\section}, @code{\subsection}, @code{\subsubsection}, @code{\paragraph} or @code{\subparagraph} above point and ends at the next heading of the same or a higher level, so a @code{\section} includes its subsections. Before the first heading, the section is the preamble and the text up to that heading.
+@item
+@code{C-c , g} jumps to a block by name, with completion over every named block of the document. A block in another file opens that file. @code{C-u C-SPC} goes back.
+@item
+@code{C-c , h} marks the code of the block, for example to copy it.
+@item
+@code{C-c , d} splits the block at the current line into two blocks. The second block gets the same @code{\begin} line and @code{%#+header:} lines, but no name. Outside a block, it inserts an empty block.
+@item
+@code{C-c , I} shows the block's name, language, lines and every header argument it runs with, including Org's defaults and @code{%#+PROPERTY} lines, without running anything.
+@item
+@code{C-c , C} checks the block for header arguments that neither Org, the language's backend nor latex-babel knows, for unknown @code{:results} and @code{:exports} words, and for a missing backend. It catches typos such as @code{:reslts}.
+@item
+@code{M-TAB} (@code{completion-at-point}) completes header argument names after a colon on @code{%#+header:}, @code{%#+PROPERTY: header-args} and @code{%#+CALL:} lines, and the words of @code{:results}, @code{:exports} and the other arguments with a fixed set of values.
+@item
+@code{C-c , j} adds a header argument to the block at point on a new @code{%#+header:} line, with the same completion.
+@item
+@code{C-c , <} inserts an empty block after asking for the language and an optional name, as Org's @code{<s TAB} template does. The language is written the way the environment expects: as the argument of @code{minted} and @code{lbsrc}, as @code{language=} for @code{lstlisting}, and as a @code{:lang} header for @code{Verbatim}. @code{latex-babel-template-environment} sets the environment (by default @code{minted}).
+@end itemize
+
+@node File-wide defaults
+@chapter File-wide defaults
+@anchor{#file-wide-defaults}
+
+@verbatim
+%#+PROPERTY: header-args :results output
+%#+PROPERTY: header-args:python :session main
+@end verbatim
+
+The block's own @code{%#+header:} lines win over these.
+With a Python @code{:session}, write the value as the last expression, not with @code{return}, because that is how ob-python sessions work.
+
+@node Sessions
+@chapter Sessions
+@anchor{#sessions}
+@code{:session NAME} keeps one interpreter running between blocks, so a variable set in one block is visible in the next.
+The language backend from Org runs the session, so sessions work for every language whose ob- library supports them.
+The tests check Python, bash and R (R sessions need ESS).
+@code{C-c , z} opens the session buffer of the block at point.
+
+@node Running a block in the background with async
+@chapter Running a block in the background with @code{:async}
+@anchor{#running-a-block-in-the-background-with-async}
+With @code{:async yes}, @code{C-c C-c} starts the block and gives Emacs back to you at once, so you can keep writing while a long fit or simulation runs.
+The results of the block read @code{latex-babel: running asynchronously} until the block is done, and then the real results replace them.
+
+@verbatim
+%#+header: :async yes
+\begin{minted}{python}
+import time
+time.sleep(20)
+return 42
+\end{minted}
+@end verbatim
+
+The block runs in a second Emacs that latex-babel starts with @code{emacs -Q --batch}, like a sample that you put in the centrifuge while you go back to the bench.
+That Emacs gets the same @code{load-path} as yours and the values of the variables in @code{latex-babel-async-variables}, such as @code{org-babel-python-command}.
+Add a variable there when a language backend needs a setting from your init file.
+@code{latex-babel-async-emacs} names another Emacs program to use.
+
+Some blocks still run in your Emacs, with a message that says why:
+
+@itemize
+@item
+a block with a @code{:session}, because the session lives in your Emacs and the second Emacs cannot reach it;
+@item
+Jupyter blocks, which already run through a hidden Org buffer;
+@item
+blocks whose header arguments cannot be written out as text for the second Emacs.
+@end itemize
+
+Org's own @code{:async} works the other way round: it runs Python, R and shell @emph{sessions} in the background.
+latex-babel covers the blocks without a session, which are the ones that a separate process can run on its own.
+
+Weaving, @code{latex-babel-compile} and @code{C-c , B} always run @code{:async} blocks at once, because they need every result before they write a file.
+@code{C-c , b} starts each @code{:async} block in the background and goes on with the next block.
+@code{:cache}, @code{:post}, @code{:file}, @code{:results append} and @code{:results prepend} work as for other blocks; with @code{append} or @code{prepend} no placeholder is written, so the old results stay in place.
+Text that you type above or below the block while it runs is kept.
+If the code signals an error, or you stop the block, the earlier results come back and the message area says what happened.
+@code{C-c , K} (@code{latex-babel-async-cancel}) stops every block that is still running.
+In a batch script, call @code{(latex-babel-async-wait)} before you save the file.
+
+@node Caching
+@chapter Caching
+@anchor{#caching}
+With @code{:cache yes} the results line carries a SHA-1 fingerprint of the code, its @code{:var} inputs, and the header arguments that change the result:
+
+@verbatim
+%#+RESULTS[4f1c0a...]: fit
+@end verbatim
+
+When the fingerprint still matches, @code{C-c C-c} and @code{C-c , b} do not run the block again, and a @code{:var} reference to the block reads the stored results.
+Editing the code or an input table changes the fingerprint.
+@code{C-u C-c C-c} runs the block anyway, and @code{C-c , c} removes every stored fingerprint.
+
+@node Noweb references
+@chapter Noweb references
+@anchor{#noweb-references}
+With @code{:noweb yes}, a line such as @code{<<load-data>>} is replaced by the body of the block named @code{load-data}, or by every block with @code{:noweb-ref load-data}, joined in order.
+@code{<<load-data()>>} runs the block and inserts its result, and @code{<<square(n=3)>>} passes arguments.
+Text in front of a reference repeats on each inserted line, so indentation and comment markers are kept.
+
+@verbatim
+%#+name: helper
+\begin{minted}{python}
+def sq(v):
+    return v * v
+\end{minted}
+
+%#+header: :noweb yes :tangle analysis.py
+\begin{minted}{python}
+<<helper>>
+print(sq(4))
+\end{minted}
+@end verbatim
+
+@code{:noweb tangle} expands references only when tangling, and @code{:noweb eval} only when running.
+Circular references are caught.
+With @code{:cache yes}, a change in an included block also changes the fingerprint of the block that includes it.
+
+@node Tangling
+@chapter Tangling
+@anchor{#tangling}
+@code{C-c , t} writes every block that has a @code{:tangle} target to its file.
+Blocks for the same file are joined in document order.
+
+@multitable {@code{:shebang #!/bin/sh}} {write to the document name with the language extension, such as @code{paper.py}} 
+@headitem 
+Header
+ @tab Effect
+@item 
+@code{:tangle yes}
+ @tab write to the document name with the language extension, such as @code{paper.py}
+@item 
+@code{:tangle path/x.py}
+ @tab write to that file, relative to the document
+@item 
+@code{:mkdirp yes}
+ @tab create missing folders
+@item 
+@code{:shebang #!/bin/sh}
+ @tab add the line at the top and make the file executable
+@item 
+@code{:comments link}
+ @tab wrap each block in begin and end comments that name the document and the block
+@item 
+@code{:comments org}
+ @tab copy the paragraph of prose above the block into the file as comments
+@item 
+@code{:comments both}
+ @tab both of the above
+@item 
+@code{:var n=4}
+ @tab write the assignment in the target language before the code
+@item 
+@code{:padline no}
+ @tab no blank line between blocks
+@end multitable
+
+For a whole document, use a file-wide default such as @code{%#+PROPERTY: header-args:python :tangle yes}.
+From a shell or Makefile, run @code{emacs --batch -L /path/to/latex-babel-el -l latex-babel --eval '(latex-babel-tangle-file "paper.tex")'}.
+
+@menu
+* Detangling::
+* Jumping from tangled code to the document::
+* Prose as comments with comments org::
+@end menu
+
+@node Detangling
+@section Detangling
+@anchor{#detangling}
+When a file was tangled with @code{:comments link}, open it, edit the code, and run @code{M-x latex-babel-detangle}.
+Each block between its begin and end comments is copied back into the document, and the original indentation is kept.
+Save the document afterward to keep the change.
+Blocks are matched by their @code{%#+name:}, or by their position in the document when they have no name, so name the blocks you plan to detangle.
+
+@node Jumping from tangled code to the document
+@section Jumping from tangled code to the document
+@anchor{#jumping-from-tangled-code-to-the-document}
+In a file tangled with @code{:comments link}, put point on a line of code and run @code{M-x latex-babel-tangle-jump-to-source}, the latex-babel form of @code{org-babel-tangle-jump-to-org}.
+The document opens at the same line and column of the block.
+The line is exact when the block has no @code{:var} assignments or noweb references that tangling expanded.
+Bind the command to a key in the modes of your tangled files, for example @code{(define-key python-mode-map (kbd "C-c j") #'latex-babel-tangle-jump-to-source)}.
+
+@node Prose as comments with comments org
+@section Prose as comments with @code{:comments org}
+@anchor{#prose-as-comments-with-comments-org}
+With @code{:comments org}, the paragraph right above the block is copied into the tangled file as comment lines, so the code keeps its explanation.
+Org copies the text of the heading's section; LaTeX has no such unit, so latex-babel takes the nearest paragraph, which is usually the sentence that introduces the block.
+The paragraph runs upward from the block's header lines to the next blank line.
+It stops early at an @code{\end@{...@}} line or a @code{%#+} line, which belong to an earlier block or its results, so a block right below another block gets no prose.
+LaTeX comment lines that start with @code{%} are left out, and the text is copied as written, with its markup.
+
+@node Weaving and compiling
+@chapter Weaving and compiling
+@anchor{#weaving-and-compiling}
+The document @code{paper.tex} keeps the code, the header comments and the results.
+Weaving writes @code{paper-woven.tex}, which is what LaTeX compiles; @code{paper.tex} itself is never changed.
+For each block, @code{:exports} decides what the reader sees.
+
+@multitable {@code{code} (default)} {the code, then the results} 
+@headitem 
+@code{:exports}
+ @tab In the woven file
+@item 
+@code{code} (default)
+ @tab the code only
+@item 
+@code{results}
+ @tab the results only
+@item 
+@code{both}
+ @tab the code, then the results
+@item 
+@code{none}
+ @tab nothing
+@end multitable
+
+All @code{%#+} lines are removed, and ordinary @code{%} comments stay.
+In shown code, noweb references are expanded with @code{:noweb yes}, removed with @code{:noweb strip-export}, and left as written otherwise.
+A block that should show results but has none produces a warning that names its line.
+
+By default the weave uses the results already in the document, so no code runs.
+With @code{C-u}, or with @code{latex-babel-weave-evaluate} set to t, the blocks run first in a copy of the document; blocks with @code{:eval no-export} or @code{never-export} are skipped, and up-to-date cached blocks are not run again.
+
+There are three ways to compile.
+In each, the PDF keeps the document's name (@code{paper.pdf}), because latexmk is called with @code{-jobname}.
+
+@enumerate 
+@item
+@code{C-c , m} saves, weaves and runs latexmk in a @code{*compilation*} buffer.
+The options come from @code{latex-babel-latexmk-options} (default @code{-pdf -interaction=nonstopmode -shell-escape}; minted needs @code{-shell-escape}).
+@item
+AUCTeX: add @code{(add-hook 'LaTeX-mode-hook #'latex-babel-auctex-setup)}.
+A new @code{LaTeX-Babel} entry appears in AUCTeX's @code{C-c C-c} menu, and AUCTeX's View command finds the PDF as usual.
+@item
+latexmk on its own: copy @code{examples/latexmkrc} next to the document and edit its two paths.
+Then @code{latexmk paper.tex} weaves before every pdflatex run, and @code{LATEX_BABEL_EVALUATE=1 latexmk paper.tex} runs the blocks too.
+@end enumerate
+
+Error line numbers in the LaTeX log refer to @code{paper-woven.tex}.
+Files pulled in with @code{\input}, @code{\include} or @code{\subfile} are woven too; see the next section.
+
+@node Documents split over several files
+@chapter Documents split over several files
+@anchor{#documents-split-over-several-files}
+A thesis or a book is often one main file that pulls in chapter files with @code{\input}, @code{\include} or @code{\subfile}.
+latex-babel treats such a document as one.
+Think of the main file as the table of contents of a binder: it does not hold the chapters, but it says which ones belong and in what order.
+
+A chapter finds its main file in one of two ways.
+
+@verbatim
+%!TEX root = ../main.tex
+@end verbatim
+
+The comment above goes in the first lines of the chapter.
+AUCTeX users can instead set @code{TeX-master} as a file-local variable, which AUCTeX does when it asks for the master file.
+A file with neither is its own main file.
+
+What follows from the main file:
+
+@multitable {@code{C-c , w} and @code{C-c , m}} {Runs every file, from the main file down. Files that were not open are saved and closed; open files keep their new results unsaved for review.} 
+@headitem 
+Feature
+ @tab Behaviour in a document of several files
+@item 
+@code{:var} and noweb
+ @tab A name not found in the current file is looked up in the other files, in reading order.
+@item 
+@code{:var} with a file
+ @tab @code{:var x=ch/data.tex:table1} looks only in that file.
+@item 
+@code{:noweb-ref}
+ @tab Blocks with the same @code{:noweb-ref} are joined across all files, in reading order.
+@item 
+@code{%#+PROPERTY}
+ @tab Chapters inherit the main file's header arguments, and their own lines override them.
+@item 
+Folder
+ @tab Code runs in the main file's folder, and @code{:file} and @code{:tangle} paths start there, as LaTeX's do.
+@item 
+@code{C-c , B}
+ @tab Runs every file, from the main file down. Files that were not open are saved and closed; open files keep their new results unsaved for review.
+@item 
+@code{C-c , w} and @code{C-c , m}
+ @tab Weave every file into its @code{-woven.tex} copy, point the include commands at the copies, and compile the main file.
+@item 
+@code{C-c , T}
+ @tab Tangles every file; blocks from several files that share a target go into one file.
+@end multitable
+
+Include commands inside comments and files that do not exist are skipped.
+Set @code{latex-babel-project-lookup} to nil to keep every file on its own.
+
+@node Editing a block with C-c '
+@chapter Editing a block with @code{C-c '}
+@anchor{#editing-a-block-with-c-c-}
+@code{C-c '} inside a block opens its code in a separate buffer that uses the language's own major mode, such as @code{python-mode} or @code{ess-r-mode}.
+Indentation, completion and highlighting then work as in a normal source file.
+Think of it as a workbench beside the bookshelf: you take one recipe card down, work on it with the right tools, and put it back in the same slot.
+
+@multitable {Key in the edit buffer} {close the edit buffer and discard the changes} 
+@headitem 
+Key in the edit buffer
+ @tab Effect
+@item 
+@code{C-c '}
+ @tab copy the code back and close the edit buffer
+@item 
+@code{C-c C-k}
+ @tab close the edit buffer and discard the changes
+@item 
+@code{C-x C-s}
+ @tab copy the code back and save the document
+@end multitable
+
+The indentation of the block is removed in the edit buffer and put back afterward.
+A second @code{C-c '} on the same block returns to the same edit buffer.
+@code{latex-babel-edit-window-setup} chooses between another window (the default) and the current window.
+
+@node Inline code
+@chapter Inline code
+@anchor{#inline-code}
+Inline code puts a computed value in the middle of a sentence, like Org's @code{src_python@{...@}}.
+
+@verbatim
+The mean is \lbinline{python}{return round(sum([1, 2, 4]) / 3, 2)}.
+@end verbatim
+
+@code{C-c C-c} on the call (or @code{C-c , i} for every call) writes the value right after it.
+
+@verbatim
+The mean is \lbinline{python}{return round(sum([1, 2, 4]) / 3, 2)}\lbresult{2.33}.
+@end verbatim
+
+@code{latex-babel.sty} makes @code{\lbinline} print nothing and @code{\lbresult} print its argument, so the reader sees "The mean is 2.33."
+Header arguments go in an optional first argument, as in @code{\lbinline[:session py :results raw]@{python@}@{...@}}.
+Values are escaped for LaTeX (@code{%} becomes @code{\%}) unless @code{:results raw} or @code{:results latex} is given, and @code{:results silent} writes nothing.
+Inline Python without a session needs @code{return}, because ob-python reports @code{None} for a bare expression.
+LaTeX reads the code as a macro argument, so avoid @code{%} in inline code.
+@code{C-c , b} and weaving with evaluation also run the inline calls, except those with @code{:eval never-export} or @code{no-export}.
+@code{\lbcall@{name(args)@}} runs a named block inline; see Calling a block again with @code{%#+CALL:}.
+
+@node Jupyter kernels
+@chapter Jupyter kernels
+@anchor{#jupyter-kernels}
+@uref{https://github.com/emacs-jupyter/jupyter,emacs-jupyter} runs code on any Jupyter kernel, which covers languages that have no org-babel backend of their own.
+Its backend only works inside an Org buffer and returns its results as Org text, so latex-babel treats it specially.
+
+@enumerate 
+@item
+Name the kernel with a @code{:lang} header, and keep the language that minted should typeset on the @code{\begin} line.
+
+@verbatim
+%#+name: bragg
+%#+header: :lang jupyter-python :session py :results output :exports both
+\begin{minted}{python}
+import math
+print(f"d = {1.0332 / (2 * math.sin(math.radians(12.5))):.3f}")
+\end{minted}
+@end verbatim
+
+The generic form works too: @code{%#+header: :lang jupyter :kernel ir :session r1} above @code{\begin@{minted@}@{r@}}.
+
+@item
+@code{C-c C-c} copies the block into a hidden Org buffer, runs it there with @code{:async no}, and takes the Org text that emacs-jupyter writes under @code{#+RESULTS:}.
+
+@item
+That text goes into a minted @code{org} block under @code{%#+RESULTS:}.
+
+@verbatim
+%#+RESULTS: bragg
+\begin{minted}{org}
+: d = 2.387
+\end{minted}
+@end verbatim
+
+@end enumerate
+
+The results block is never mistaken for a source block, because a @code{\begin} line right under @code{%#+RESULTS:} always holds results.
+@code{:var} values, noweb references and @code{:session} work as for other languages; Jupyter needs @code{:session}.
+
+Things to know:
+
+@itemize
+@item
+Load emacs-jupyter first, for example with @code{(org-babel-do-load-languages 'org-babel-load-languages '((jupyter . t)))}, so that the @code{jupyter-LANG} functions exist.
+@item
+The results are Org text, not LaTeX. Images appear as @code{[[file:...]]} links in the minted block, not as figures, and tables appear as Org tables.
+@item
+minted needs a Pygments version with the @code{org} lexer; check with @code{pygmentize -L lexers | grep org}. Or set @code{latex-babel-org-results-environment} to @code{("verbatim" . nil)}.
+@item
+Any block can ask for the same treatment with @code{:results org}, and @code{latex-babel-org-buffer-languages} lists the languages that run in the hidden Org buffer.
+@item
+Inline @code{\lbinline} calls to Jupyter kernels are not supported, because the value would arrive as Org text.
+@end itemize
+
+@menu
+* Troubleshooting the zmq module::
+@end menu
+
+@node Troubleshooting the zmq module
+@section Troubleshooting the zmq module
+@anchor{#troubleshooting-the-zmq-module}
+emacs-jupyter talks to kernels through @uref{https://github.com/nnicandro/emacs-zmq,emacs-zmq}, a compiled Emacs module (@code{emacs-zmq.dylib} on macOS, @code{emacs-zmq.so} on Linux).
+When that module is broken, @code{C-c C-c} on a Jupyter block fails before latex-babel sees any result.
+These problems are in the emacs-zmq build, not in latex-babel.
+
+@strong{Symptom: @code{symbol not found in flat namespace '__ZTTNSt7__cxx11...'} (macOS).}
+The module was built with GCC against GCC's C++ library (libstdc++), but Emacs on macOS loads Apple's libc++.
+This happens when GCC (from MacPorts or Homebrew) comes before Apple's compilers on @code{PATH}, or when @code{CFLAGS}, @code{LDFLAGS} or @code{pkg-config} point at MacPorts.
+emacs-zmq's @code{configure} then cannot find a usable system libzmq, clones and builds its own copy with GCC, and links it in statically.
+Check the module with these commands; a good build links to a system @code{libzmq} and has no @code{cxx11} symbols.
+
+@verbatim
+otool -L emacs-zmq.dylib
+nm -u emacs-zmq.dylib | grep -c cxx11
+@end verbatim
+
+@strong{Fix: rebuild against Homebrew zeromq with Apple clang.}
+Run this in the emacs-zmq source directory (for straight.el, @code{straight/repos/emacs-zmq}), in a shell with MacPorts and GCC removed from the environment.
+
+@verbatim
+brew install zeromq pkg-config autoconf automake libtool
+cd /path/to/emacs-zmq
+make -C src distclean || true
+rm -rf src/libzmq src/.libs emacs-zmq.dylib
+env -i HOME="$HOME" PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin \
+    CC=clang CXX=clang++ \
+    PKG_CONFIG=/opt/homebrew/bin/pkg-config \
+    PKG_CONFIG_PATH=/opt/homebrew/opt/zeromq/lib/pkgconfig \
+    CPPFLAGS=-I/opt/homebrew/opt/zeromq/include \
+    LDFLAGS=-L/opt/homebrew/opt/zeromq/lib \
+    make EMACS=/path/to/your/emacs
+@end verbatim
+
+Set @code{EMACS} to the Emacs you actually run, because @code{zmq.elc} is byte-compiled by it.
+Afterwards @code{otool -L emacs-zmq.dylib} should list @code{/opt/homebrew/opt/zeromq/lib/libzmq.5.dylib}.
+Test the module before you restart your main Emacs:
+
+@verbatim
+/path/to/your/emacs -Q --batch -L /path/to/emacs-zmq \
+    --eval '(progn (require (quote zmq)) (zmq-load) (message "%s" (zmq-version)))'
+@end verbatim
+
+@strong{Why the old error can come back.}
+Rebuild the whole source tree, as above, rather than copying in one good @code{emacs-zmq.dylib}.
+With straight.el, the build directory links @code{src/.libs/emacs-zmq.dylib} back to the repository, and when the module is missing, @code{zmq-load} offers to run @code{make} there.
+If an old GCC build is still in @code{src/.libs}, that @code{make} copies it over your good module.
+Any change in @code{straight/repos/emacs-zmq}, even a backup file left there, also makes straight.el rebuild the package at the next start, which removes the module from the build directory and triggers the same prompt.
+Keep backups outside the repository, and answer @code{y} to the build prompt only when @code{src/.libs} holds a good build.
+
+@strong{Symptom: @code{Loading of 'zmq-core' failed}.}
+The module sets itself up only once per Emacs process.
+If @code{zmq.el} is reloaded after that, for example by a straight.el rebuild inside the running Emacs, its stub functions replace the real ones and the module will not set itself up again.
+Only a new Emacs process clears this, so stop the daemon completely (@code{M-x kill-emacs}, or @code{emacsclient -s NAME --eval '(kill-emacs)'}) and start it again; closing the frame is not enough.
+
+@strong{Leaving the debugger.}
+Press @code{q} only in the @code{*Backtrace*} buffer.
+A @code{q} typed into a source buffer that you then save (for example a built-in file such as @code{compile.el} that the backtrace opened) can break Emacs at the next start, and @code{load-prefer-newer} makes Emacs load that edited source instead of its @code{.elc}.
+
+@node Polymode optional
+@chapter Polymode (optional)
+@anchor{#polymode-optional}
+With @uref{https://github.com/polymode/polymode,polymode} installed, @code{poly-latex-babel-mode} shows the code of each @code{minted}, @code{lbsrc} and @code{lstlisting[language=...]} block in its own language mode inside the LaTeX buffer.
+
+@verbatim
+(require 'latex-babel-polymode)
+(add-hook 'poly-latex-babel-mode-hook #'latex-babel-mode)
+;; Then M-x poly-latex-babel-mode, or for every .tex file:
+;; (add-to-list 'auto-mode-alist '("\\.tex\\'" . poly-latex-babel-mode))
+@end verbatim
+
+latex-babel does not depend on polymode; @code{C-c '} gives the same tools in a separate buffer.
+
+@node Tests
+@chapter Tests
+@anchor{#tests}
+
+@verbatim
+make test       # ERT suite
+make compile    # byte-compile with warnings as errors
+make checkdoc   # fails on any checkdoc warning
+make deps       # install package-lint, polymode and ESS into .deps
+make lint       # package-lint (run make deps once first)
+make where-ess  # show where ESS, AUCTeX, polymode and package-lint were found
+@end verbatim
+
+GitHub Actions runs the same steps on Emacs 29.4, 30.2, 31.1 and the development snapshot, and once more with the newest Org from GNU ELPA.
+To test against another Org on your own machine, pass its folder, as in @code{make test ORG_DIR=/path/to/org/lisp}.
+
+The polymode test and the polymode file's compile step run only when polymode is found; override with @code{make test POLYMODE_DIR=/path/to/polymode}.
+
+The changes in each version are in @code{CHANGELOG.md}.
+The MELPA recipe that will be submitted is in @code{melpa/latex-babel}.
+It leaves out @code{latex-babel-polymode.el}, because MELPA requires every dependency to be declared and latex-babel does not depend on polymode.
+
+@bye

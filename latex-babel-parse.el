@@ -55,6 +55,9 @@ unchanged after it is turned into lower case."
   :type '(alist :key-type string :value-type string)
   :group 'latex-babel)
 
+(defconst latex-babel-header-line-start-regexp "^[ \t]*%#\\+headers?:"
+  "Regexp for the start of a %#+header: or %#+headers: comment line.")
+
 (defconst latex-babel--header-line-regexp
   "^[ \t]*%#\\+\\(name\\|headers?\\):[ \t]*\\(.*?\\)[ \t]*$"
   "Regexp for a %#+name: or %#+header: comment line.")
@@ -240,6 +243,11 @@ above the block, on the \\begin or \\end line, or in the body."
                          (<= pos (latex-babel-block-end block)))
                 block))))))))
 
+
+(defun latex-babel-block-at-point-or-error ()
+  "Return the source block at point, or signal a user error."
+  (or (latex-babel-block-at-point)
+      (user-error "No source block at point")))
 (defconst latex-babel-single-line-result-regexp
   "^[ \t]*\\\\\\(?:includegraphics\\(?:\\[[^]\n]*\\]\\)?\\|input\\|VerbatimInput\\){\\([^}\n]*\\)}"
   "Regexp for a one-line result such as \\includegraphics{fig.pdf}.
@@ -302,8 +310,15 @@ or nil when no closing line exists."
         (when (zerop depth) (setq found (point)))))
     found))
 
+(defconst latex-babel-property-start-regexp
+  "^[ \t]*%#\\+PROPERTY:[ \t]*header-args\\(?::\\([^ \t+]+\\)\\)?"
+  "Regexp for the start of a %#+PROPERTY: header-args line.
+Group 1 is an optional language.  It also matches a line that is
+still being typed, which completion needs.")
+
 (defconst latex-babel--property-regexp
-  "^[ \t]*%#\\+PROPERTY:[ \t]*header-args\\(?::\\([^ \t+]+\\)\\)?\\+?[ \t]+\\(.*?\\)[ \t]*$"
+  (concat latex-babel-property-start-regexp
+          "\\+?[ \t]+\\(.*?\\)[ \t]*$")
   "Regexp for a file-wide %#+PROPERTY: header-args line.
 Group 1 is an optional language and group 2 the header arguments.")
 
@@ -387,9 +402,9 @@ inherits the defaults of its main file and can override them."
         (master (and latex-babel-project-lookup (latex-babel-master-file))))
     (when (and here master (file-readable-p master)
                (not (latex-babel-same-file-p here master)))
-      (latex-babel--cached
+      (latex-babel-cached
        (list 'header-args (expand-file-name master) lang
-             (latex-babel--file-version master))
+             (latex-babel-file-version master))
        (lambda ()
          (latex-babel-with-file-buffer master
            (latex-babel-buffer-header-args lang)))))))

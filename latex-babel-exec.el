@@ -56,7 +56,7 @@ when the user must be asked."
 
 ;;; Finding the language backend
 
-(defun latex-babel--executor (lang)
+(defun latex-babel-executor (lang)
   "Return the org-babel execute function for LANG.
 Load the matching ob- library when it is not loaded yet.  Signal a
 user error when no backend exists."
@@ -112,11 +112,6 @@ returns, so that ob-core helpers can read it."
         (user-error "Evaluation cancelled")))))
 
 ;;; Running
-
-(defun latex-babel--block-or-error (block)
-  "Return BLOCK, or the block at point, or signal a user error."
-  (or block (latex-babel-block-at-point)
-      (user-error "No source block at point")))
 
 (defcustom latex-babel-org-buffer-languages "\\`jupyter\\(?:-\\|\\'\\)"
   "Regexp for languages whose blocks run inside a temporary Org buffer.
@@ -210,7 +205,7 @@ Handle :dir, the vector and table wrapping of single values, and
 :file output in the same way as `org-babel-execute-src-block'."
   (let* ((lang (or (latex-babel-block-lang block)
                    (user-error "Cannot tell the language; add %%#+header: :lang LANG")))
-         (fn (latex-babel--executor lang))
+         (fn (latex-babel-executor lang))
          (default-directory (latex-babel--run-directory params))
          (org-babel-current-src-block-location
           (and (latex-babel-block-begin block)
@@ -356,7 +351,7 @@ prefix argument when called interactively, runs the block even
 when the cache matches."
   (interactive (list nil current-prefix-arg))
   (latex-babel-with-lookup-cache
-   (let* ((block (latex-babel--block-or-error block))
+   (let* ((block (or block (latex-babel-block-at-point-or-error)))
           (latex-babel--document-directory (latex-babel-document-directory))
           (started nil)
           (outcome (latex-babel-evaluate
@@ -406,7 +401,7 @@ buffer, and whose header arguments can be passed on as text.  When
                    "the language runs in an Org buffer")
                   ((and session (not (equal session "none")))
                    "a :session lives in this Emacs")
-                  ((not (latex-babel--printable-p params))
+                  ((not (latex-babel-printable-p params))
                    "its header arguments cannot be passed to a child Emacs"))))
         (if why
             (progn (message "latex-babel: running this block synchronously, because %s" why)
@@ -417,7 +412,7 @@ buffer, and whose header arguments can be passed on as text.  When
   "Run BODY in LANG with PARAMS in folder DIR and return the raw result.
 The child Emacs of an :async block calls this."
   (let ((default-directory dir))
-    (funcall (latex-babel--executor lang) body params)))
+    (funcall (latex-babel-executor lang) body params)))
 
 (defun latex-babel--async-placeholder-p (block)
   "Return non-nil when BLOCK's results are still an :async placeholder."
@@ -454,7 +449,7 @@ results back.  HASH is the cache hash for the %#+RESULTS line, or nil."
          (rundir (latex-babel--run-directory params))
          (lang (latex-babel-block-lang block))
          (body (latex-babel-block-expanded-body block params :eval)))
-    (latex-babel--executor lang)
+    (latex-babel-executor lang)
     (unless (or (member "append" rp) (member "prepend" rp)
                 (member "silent" rp) (member "none" rp))
       (latex-babel-insert-result latex-babel--async-placeholder
@@ -659,9 +654,9 @@ session buffer.  Shell languages share ob-shell's session function."
 Start the session when it is not running.  With PREP, or a prefix
 argument, first load the block's :var values into the session."
   (interactive "P")
-  (let* ((block (latex-babel--block-or-error nil))
+  (let* ((block (latex-babel-block-at-point-or-error))
          (lang (latex-babel-block-lang block))
-         (_ (latex-babel--executor lang))
+         (_ (latex-babel-executor lang))
          (params (latex-babel--session-params block))
          (buf (latex-babel--initiate-session lang params prep)))
     (unless (buffer-live-p (and buf (get-buffer buf)))
@@ -674,9 +669,9 @@ argument, first load the block's :var values into the session."
 The code runs in the session buffer and no results are inserted."
   (interactive)
   (latex-babel-with-lookup-cache
-   (let* ((block (latex-babel--block-or-error nil))
+   (let* ((block (latex-babel-block-at-point-or-error))
           (lang (latex-babel-block-lang block))
-          (_ (latex-babel--executor lang))
+          (_ (latex-babel-executor lang))
           (params (latex-babel--session-params block))
           (cmd (intern (concat "org-babel-load-session:" lang))))
      (unless (fboundp cmd)

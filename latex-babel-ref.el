@@ -170,8 +170,8 @@ Return (block . BLOCK), (table . ROWS), (results . VALUE), or nil."
               (setq found
                     (cond
                      (block (cons 'block block))
-                     ((latex-babel--tabular-at-point)
-                      (cons 'table (latex-babel--tabular-at-point))))))))
+                     (t (let ((rows (latex-babel--tabular-at-point)))
+                          (and rows (cons 'table rows)))))))))
         ;; A %#+RESULTS: name line whose results are a tabular or verbatim.
         (unless found
           (goto-char (point-min))

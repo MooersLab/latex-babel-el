@@ -27,6 +27,8 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+;; For the `latex-babel' customization group.
+(require 'latex-babel-project)
 
 (defcustom latex-babel-async-emacs nil
   "Emacs program that runs :async blocks, or nil for the running Emacs."
@@ -50,7 +52,7 @@ language backends read, such as the name of an interpreter."
 (defconst latex-babel--async-marker "\n@@latex-babel-async-value@@\n"
   "Line that the child prints just before the value it returns.")
 
-(defun latex-babel--printable-p (value)
+(defun latex-babel-printable-p (value)
   "Return non-nil when VALUE can be printed and read back unchanged."
   (condition-case nil
       (let ((print-length nil) (print-level nil))
@@ -63,7 +65,7 @@ language backends read, such as the name of an interpreter."
         (print-level nil)
         (print-escape-newlines nil)
         (vars (cl-remove-if-not
-               (lambda (v) (and (boundp v) (latex-babel--printable-p (symbol-value v))))
+               (lambda (v) (and (boundp v) (latex-babel-printable-p (symbol-value v))))
                latex-babel-async-variables)))
     (mapconcat
      #'prin1-to-string

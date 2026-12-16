@@ -32,6 +32,7 @@
 (require 'ob-core)
 (require 'ob-lob)
 (require 'latex-babel-parse)
+(require 'latex-babel-project)
 (require 'latex-babel-noweb)
 
 (defun latex-babel-lob-block (name)
@@ -82,7 +83,10 @@ blocks of the current buffer.  Return how many blocks were added."
           ((null file) (latex-babel--lob-ingest-tex))
           ((string-match-p "\\.org\\'" file)
            (org-babel-lob-ingest (expand-file-name file)))
-          (t (with-current-buffer (latex-babel-find-file-plain (expand-file-name file))
+          ;; A buffer that visits FILE is used as it is; otherwise
+          ;; FILE is read into a temporary buffer, so no buffer is left
+          ;; behind.
+          (t (latex-babel-with-file-buffer (expand-file-name file)
                (latex-babel--lob-ingest-tex))))))
     (message "latex-babel: %d block%s added to the Library of Babel"
              count (if (= count 1) "" "s"))

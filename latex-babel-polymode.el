@@ -30,6 +30,7 @@
 ;;; Code:
 
 (require 'polymode)
+(require 'latex-babel)
 
 (defcustom latex-babel-polymode-host-mode
   (if (fboundp 'LaTeX-mode) 'LaTeX-mode 'latex-mode)

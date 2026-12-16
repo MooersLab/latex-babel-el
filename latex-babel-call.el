@@ -104,8 +104,8 @@ are not balanced."
                       (and (not (string-empty-p rest)) rest)))))
         (scan-error nil)))))
 
-(defun latex-babel--call-at-line ()
-  "Return the CALL line that point is on as a `latex-babel-call', or nil."
+(defun latex-babel-call-at-point ()
+  "Return the %#+CALL: line that point is on as a `latex-babel-call', or nil."
   (save-excursion
     (save-match-data
       (beginning-of-line)
@@ -121,10 +121,6 @@ are not balanced."
                :args (nth 2 parts)
                :end-header (nth 3 parts)))))))))
 
-(defun latex-babel-call-at-point ()
-  "Return the %#+CALL: line at point as a `latex-babel-call', or nil."
-  (latex-babel--call-at-line))
-
 (defun latex-babel-call-lines ()
   "Return every %#+CALL: line in the buffer, from top to bottom."
   (let ((case-fold-search t)
@@ -132,7 +128,7 @@ are not balanced."
     (save-excursion
       (goto-char (point-min))
       (while (re-search-forward latex-babel-call-line-regexp nil t)
-        (let ((call (latex-babel--call-at-line)))
+        (let ((call (latex-babel-call-at-point)))
           (when call (push call calls)))
         (forward-line 1)))
     (nreverse calls)))
@@ -199,7 +195,7 @@ function sees it."
                  (when (and block (= (latex-babel-block-begin block) (cdr item)))
                    (funcall block-fn block))))
               ('call
-               (let ((call (latex-babel--call-at-line)))
+               (let ((call (latex-babel-call-at-point)))
                  (when call (funcall call-fn call)))))))
       (dolist (item items) (set-marker (cdr item) nil)))))
 

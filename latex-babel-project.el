@@ -31,6 +31,13 @@
 (require 'cl-lib)
 (require 'subr-x)
 
+;; Every file of the package loads this one, directly or through
+;; latex-babel-parse.el, so the customization group lives here.
+(defgroup latex-babel nil
+  "Org-babel style literate programming in LaTeX buffers."
+  :group 'tex
+  :prefix "latex-babel-")
+
 (defvar TeX-master)
 
 ;;; Dynamic context
@@ -69,6 +76,11 @@
 ;;                                    Emacs, because the caller needs the
 ;;                                    result at once.  Bound by weave and
 ;;                                    execute-project.
+;;   `*this*'                         (latex-babel-exec.el) The result
+;;                                    that a :post block works on, as in
+;;                                    Org.  Bound while the :post
+;;                                    reference is resolved; read by
+;;                                    `latex-babel-resolve-ref'.
 ;;
 ;; `latex-babel-weave-warnings' is not context: it is a report of the
 ;; last weave for the user to read.
@@ -121,7 +133,7 @@ The cache is dropped when the outermost BODY returns."
           (or latex-babel--lookup-cache (make-hash-table :test #'equal))))
      ,@body))
 
-(defun latex-babel--cached (key fn)
+(defun latex-babel-cached (key fn)
   "Return the cached value for KEY, calling FN to make it on a miss.
 Without an active cache, just call FN."
   (if (not latex-babel--lookup-cache)
@@ -131,7 +143,7 @@ Without an active cache, just call FN."
           (puthash key (funcall fn) latex-babel--lookup-cache)
         hit))))
 
-(defun latex-babel--file-version (file)
+(defun latex-babel-file-version (file)
   "Return a stamp of FILE that is new whenever its text may differ.
 For a file open in a buffer it is that buffer's edit counter;
 otherwise the file's modification time and size on disk."
@@ -147,12 +159,12 @@ otherwise the file's modification time and size on disk."
   "Return `file-truename' of FILE, cached for one command.
 Resolving links touches the disk, and a large document asks for the
 same few names thousands of times."
-  (latex-babel--cached (list 'truename file) (lambda () (file-truename file))))
+  (latex-babel-cached (list 'truename file) (lambda () (file-truename file))))
 
 (defun latex-babel--file-text (file)
   "Return the text of FILE as stored on disk, cached for one command."
-  (latex-babel--cached
-   (list 'text (expand-file-name file) (latex-babel--file-version file))
+  (latex-babel-cached
+   (list 'text (expand-file-name file) (latex-babel-file-version file))
    (lambda ()
      (with-temp-buffer
        (insert-file-contents file)
@@ -242,8 +254,8 @@ Commands inside comments are skipped.  Names come in buffer order."
   "Return the absolute names of the files that FILE includes.
 Names are read relative to DIR, the main file's folder, because LaTeX
 reads every file of a document from the folder where it runs."
-  (latex-babel--cached
-   (list 'includes (expand-file-name file) dir (latex-babel--file-version file))
+  (latex-babel-cached
+   (list 'includes (expand-file-name file) dir (latex-babel-file-version file))
    (lambda ()
      (let ((buf (find-buffer-visiting file)))
        (mapcar (lambda (n) (latex-babel-resolve-include n dir))

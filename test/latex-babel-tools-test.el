@@ -193,6 +193,20 @@
       (should (string-match-p "RESULTS: lob-triple(n=2)\n\\\\begin{lbresults}\n6\n" (buffer-string)))
       (should (string-search "\\lbcall{lob-triple(n=4)}\\lbresult{12}" (buffer-string))))))
 
+(ert-deftest latex-babel-test-library-of-babel-tex-file ()
+  "Ingesting a LaTeX file that is not open leaves no buffer behind."
+  (let* ((org-babel-library-of-babel nil)
+         (dir (make-temp-file "lb-lob" t))
+         (file (expand-file-name "lib.tex" dir)))
+    (unwind-protect
+        (progn
+          (with-temp-file file
+            (insert "%#+name: lob-double\n\\begin{minted}{elisp}\n(* 2 21)\n\\end{minted}\n"))
+          (should (= (latex-babel-lob-ingest file) 1))
+          (should (assq 'lob-double org-babel-library-of-babel))
+          (should-not (find-buffer-visiting file)))
+      (delete-directory dir t))))
+
 (ert-deftest latex-babel-test-library-of-babel-org ()
   "Blocks from an Org file come through `org-babel-lob-ingest'."
   (let ((org-babel-library-of-babel nil))

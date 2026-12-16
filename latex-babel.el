@@ -70,11 +70,6 @@
 (require 'latex-babel-tools)
 (require 'latex-babel-edit)
 
-(defgroup latex-babel nil
-  "Org-babel style literate programming in LaTeX buffers."
-  :group 'tex
-  :prefix "latex-babel-")
-
 (defvar latex-babel-command-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "e") #'latex-babel-execute-src-block)
@@ -172,8 +167,7 @@ The expanded code appears in a separate buffer in the block's language
 mode, as with `org-babel-expand-src-block'."
   (interactive)
   (latex-babel-with-lookup-cache
-   (let* ((block (or (latex-babel-block-at-point)
-                     (user-error "No source block at point")))
+   (let* ((block (latex-babel-block-at-point-or-error))
           (lang (latex-babel-block-lang block))
           (params (latex-babel-process-params block))
           (body (latex-babel-block-expanded-body block params :eval))

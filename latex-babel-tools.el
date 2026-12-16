@@ -53,7 +53,7 @@ Each entry is (NAME . VALUES) as in
 `org-babel-common-header-args-w-values', where NAME is a symbol
 without the colon.  The list holds Org's common header arguments,
 those of LANG's backend, and `latex-babel-extra-header-args'."
-  (when lang (ignore-errors (latex-babel--executor lang)))
+  (when lang (ignore-errors (latex-babel-executor lang)))
   (append org-babel-common-header-args-w-values
           (latex-babel--lang-header-args lang)
           latex-babel-extra-header-args))
@@ -117,8 +117,7 @@ goes back."
   "Mark the code of the source block at point, as `org-babel-mark-block' does.
 Point goes to the start of the code and the mark to its end."
   (interactive)
-  (let ((block (or (latex-babel-block-at-point)
-                   (user-error "No source block at point"))))
+  (let ((block (latex-babel-block-at-point-or-error)))
     (push-mark (latex-babel-block-body-end block) nil t)
     (goto-char (latex-babel-block-body-begin block))))
 
@@ -147,7 +146,7 @@ does.  Outside a block, insert an empty block with
                           (let (lines)
                             (goto-char (latex-babel-block-header-begin block))
                             (while (< (point) (latex-babel-block-begin block))
-                              (when (looking-at "^[ \t]*%#\\+headers?:")
+                              (when (looking-at latex-babel-header-line-start-regexp)
                                 (push (buffer-substring-no-properties
                                        (point) (line-end-position))
                                       lines))
@@ -177,7 +176,7 @@ are not allowed, and for a language without a backend."
     (cond
      ((null lang)
       (push "The block has no language; add :lang LANG" problems))
-     ((not (ignore-errors (latex-babel--executor lang)))
+     ((not (ignore-errors (latex-babel-executor lang)))
       (push (format "No org-babel backend for %s" lang) problems)))
     (dolist (pair (latex-babel--block-own-params block))
       (let ((name (intern (substring (symbol-name (car pair)) 1))))
@@ -198,8 +197,7 @@ Report misspelled or unknown header arguments, unknown :results and
 :exports words, and a missing language backend, as Org's
 `org-babel-check-src-block' does.  Return the list of problems."
   (interactive)
-  (let* ((block (or (latex-babel-block-at-point)
-                    (user-error "No source block at point")))
+  (let* ((block (latex-babel-block-at-point-or-error))
          (problems (latex-babel-check-block-params block)))
     (if problems
         (message "latex-babel: %s" (string-join problems "; "))
@@ -242,8 +240,7 @@ The list of header arguments includes the ones that come from Org's
 defaults and from %#+PROPERTY lines, and any problems that
 `latex-babel-check-src-block' finds."
   (interactive)
-  (let* ((block (or (latex-babel-block-at-point)
-                    (user-error "No source block at point")))
+  (let* ((block (latex-babel-block-at-point-or-error))
          (text (latex-babel-with-lookup-cache
                 (latex-babel-src-block-info-string block))))
     (with-help-window "*latex-babel block info*"
@@ -261,13 +258,13 @@ line when no language is known, and nil elsewhere."
     (let ((case-fold-search t))
       (beginning-of-line)
       (cond
-       ((looking-at "[ \t]*%#\\+headers?:")
+       ((looking-at latex-babel-header-line-start-regexp)
         (let ((block (latex-babel-block-at-point)))
           (or (and block (latex-babel-block-lang block)) 'none)))
-       ((looking-at "[ \t]*%#\\+PROPERTY:[ \t]*header-args\\(?::\\([^ \t+]+\\)\\)?")
+       ((looking-at latex-babel-property-start-regexp)
         (or (and (match-string 1) (latex-babel-normalize-language (match-string 1)))
             'none))
-       ((looking-at "[ \t]*%#\\+call:") 'none)))))
+       ((looking-at latex-babel-call-line-regexp) 'none)))))
 
 ;;;###autoload
 (defun latex-babel-completion-at-point ()
@@ -305,8 +302,7 @@ fixed set.  The argument goes on a new %#+header: line just above the
 \\begin line, as Org's `org-babel-insert-header-arg' adds it to the
 block."
   (interactive
-   (let* ((block (or (latex-babel-block-at-point)
-                     (user-error "No source block at point")))
+   (let* ((block (latex-babel-block-at-point-or-error))
           (lang (latex-babel-block-lang block))
           (name (completing-read "Header argument: "
                                  (mapcar (lambda (e) (symbol-name (car e)))
@@ -316,8 +312,7 @@ block."
                      (completing-read (format ":%s " name) values)
                    (read-string (format ":%s " name)))))
      (list name value)))
-  (let ((block (or (latex-babel-block-at-point)
-                   (user-error "No source block at point"))))
+  (let ((block (latex-babel-block-at-point-or-error)))
     (save-excursion
       (goto-char (latex-babel-block-begin block))
       (insert "%#+header: :" (string-remove-prefix ":" name)

@@ -36,6 +36,7 @@
 (require 'ob-ref)
 (require 'latex-babel-parse)
 (require 'latex-babel-project)
+(require 'latex-babel-lob)
 
 ;; A reference to a block runs it, and running lives in
 ;; latex-babel-exec.el, which loads this file.  The one call back is
@@ -221,7 +222,8 @@ relative to the current file's folder."
   "Return the first non-nil value of FN on the element called NAME.
 FN gets the element from `latex-babel-find-named' and runs in the
 buffer that holds it.  Look in the current buffer, then in the other
-files of the document.  A name of the form FILE.tex:NAME looks only
+files of the document, and last in the Library of Babel (see
+latex-babel-lob.el).  A name of the form FILE.tex:NAME looks only
 in FILE, which is read relative to the current file's folder."
   (if (string-match "\\`\\(.+\\.tex\\):\\(.+\\)\\'" name)
       (let* ((file (expand-file-name (match-string 1 name)
@@ -233,10 +235,13 @@ in FILE, which is read relative to the current file's folder."
         (latex-babel-with-file-buffer file
           (let ((found (latex-babel-find-named inner)))
             (and found (funcall fn found)))))
-    (latex-babel-project-find
-     (lambda ()
-       (let ((found (latex-babel-find-named name)))
-         (and found (funcall fn found)))))))
+    (or (latex-babel-project-find
+         (lambda ()
+           (let ((found (latex-babel-find-named name)))
+             (and found (funcall fn found)))))
+        ;; Last, the Library of Babel.  Its blocks run here.
+        (let ((lob (latex-babel-lob-block name)))
+          (and lob (funcall fn (cons 'block lob)))))))
 
 (defun latex-babel-with-named-block (name fn)
   "Call FN with the source block called NAME and return FN's value.

@@ -401,6 +401,7 @@ the same run.
 |     7 | Release              | Documentation, CI matrix, =package-lint= clean, MELPA submission, announcement.                 | 1 week   |
 |     8 | Multi-file documents | Main file from =%!TEX root= or =TeX-master=, =:var= and noweb across files, project run, tangle and weave. Done in 0.8.0. | 2 weeks  |
 |     9 | Org-babel parity     | =:wrap=, =:post=, =:results append= and =prepend=, =%#+CALL:= lines and inline =\lbcall=. Done in 0.11.0; =:async= deferred. | 1 week   |
+|    10 | More parity          | =:file-mode=, =:results drawer=, =:file-desc=, section runs, block navigation, info and checks, Library of Babel, completion and templates, jump from tangled code, =:comments org=. Unreleased. | 1 week   |
 
 * Risks and mitigations
 #+INDEX: risks

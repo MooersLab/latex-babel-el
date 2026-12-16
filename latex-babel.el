@@ -66,6 +66,8 @@
 (require 'latex-babel-weave)
 (require 'latex-babel-inline)
 (require 'latex-babel-call)
+(require 'latex-babel-lob)
+(require 'latex-babel-tools)
 (require 'latex-babel-edit)
 
 (defgroup latex-babel nil
@@ -92,6 +94,14 @@
     (define-key map (kbd "f") #'latex-babel-find-master-file)
     (define-key map (kbd "m") #'latex-babel-compile)
     (define-key map (kbd "v") #'latex-babel-expand-src-block)
+    (define-key map (kbd "s") #'latex-babel-execute-section)
+    (define-key map (kbd "g") #'latex-babel-goto-named-src-block)
+    (define-key map (kbd "h") #'latex-babel-mark-block)
+    (define-key map (kbd "d") #'latex-babel-demarcate-block)
+    (define-key map (kbd "I") #'latex-babel-view-src-block-info)
+    (define-key map (kbd "C") #'latex-babel-check-src-block)
+    (define-key map (kbd "j") #'latex-babel-insert-header-arg)
+    (define-key map (kbd "<") #'latex-babel-insert-src-block)
     map)
   "Keymap of latex-babel commands, bound to a prefix key in `latex-babel-mode-map'.")
 
@@ -115,7 +125,10 @@ example `TeX-command-master' in AUCTeX.
 \\{latex-babel-mode-map}"
   :lighter " LBabel"
   :keymap latex-babel-mode-map
-  :group 'latex-babel)
+  :group 'latex-babel
+  (if latex-babel-mode
+      (add-hook 'completion-at-point-functions #'latex-babel-completion-at-point nil t)
+    (remove-hook 'completion-at-point-functions #'latex-babel-completion-at-point t)))
 
 (defun latex-babel-ctrl-c-ctrl-c (&optional arg)
   "Run the source block, CALL line or inline call at point.

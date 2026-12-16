@@ -209,7 +209,8 @@ Handle :dir, the vector and table wrapping of single values, and
                 (file-name-as-directory (expand-file-name dir))
               default-directory)))
          (org-babel-current-src-block-location
-          (copy-marker (latex-babel-block-begin block)))
+          (and (latex-babel-block-begin block)
+               (copy-marker (latex-babel-block-begin block))))
          (result (funcall fn (latex-babel-block-expanded-body block params :eval)
                           params)))
     (when (and (eq (cdr (assq :result-type params)) 'value)
@@ -221,9 +222,32 @@ Handle :dir, the vector and table wrapping of single values, and
         (when (and result (not (or (member "link" rp) (member "graphics" rp))))
           (with-temp-file file
             (insert (org-babel-format-result result (cdr (assq :sep params))))))
+        (latex-babel--set-file-mode file (cdr (assq :file-mode params)))
         (setq result (file-relative-name (expand-file-name file)
                                          (latex-babel--document-directory)))))
     result))
+
+(defun latex-babel-file-mode-value (mode)
+  "Return the file mode that the :file-mode value MODE gives, or nil.
+MODE may be an integer, as from \":file-mode (identity #o755)\", or
+an octal string such as \"o755\" or \"#o755\".  Org reads a bare
+755 as the decimal number 755, which is no file mode at all, so a
+number above #o777 whose digits are all octal is read as octal."
+  (cond ((and (integerp mode) (> mode #o777)
+              (string-match-p "\\`[0-7]+\\'" (number-to-string mode)))
+         (string-to-number (number-to-string mode) 8))
+        ((integerp mode) mode)
+        ((and (stringp mode)
+              (string-match "\\`[ \t]*#?[oO]?\\([0-7]+\\)[ \t]*\\'" mode))
+         (string-to-number (match-string 1 mode) 8))
+        ((null mode) nil)
+        (t (user-error "Cannot read :file-mode %s; use an octal number such as 755" mode))))
+
+(defun latex-babel--set-file-mode (file mode)
+  "Give FILE the permissions in the :file-mode value MODE, if any."
+  (let ((m (latex-babel-file-mode-value mode)))
+    (when (and m (file-exists-p file))
+      (set-file-modes file m))))
 
 (defvar latex-babel--document-directory nil
   "Directory of the LaTeX document whose block is running.
@@ -255,7 +279,10 @@ This is what a :var reference to a named block uses.  With
 :cache yes and stored results whose hash still matches, return the
 stored results without running the code."
   (let* ((params (latex-babel--prepare-params block extra-params))
-         (hit (and (latex-babel-cache-p params)
+         ;; A Library of Babel block has no place in a buffer to keep
+         ;; results in, so it is never cached.
+         (hit (and (latex-babel-block-begin block)
+                   (latex-babel-cache-p params)
                    (latex-babel-cache-hit
                     block params (latex-babel-block-hash
                      block params
@@ -386,15 +413,18 @@ Return the value.  CONTEXT is as in `latex-babel-run-named': when an
      value)))
 
 ;;;###autoload
-(defun latex-babel-execute-inline-buffer ()
+(defun latex-babel-execute-inline-buffer (&optional beg end)
   "Run every inline call in the buffer, from top to bottom.
-Calls with :eval never or no are skipped.  Return how many ran."
+Calls with :eval never or no are skipped.  Return how many ran.
+BEG and END, buffer positions or markers, limit the calls to those
+that start between them."
   (interactive)
   (latex-babel-with-lookup-cache
    (let ((count 0))
      (latex-babel-map-inline-calls
       (lambda (call)
-        (when (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :eval)
+        (when (and (latex-babel--in-range-p (latex-babel-inline-begin call) beg end)
+                   (latex-babel-eval-allowed-p (latex-babel-inline-params-raw call) :eval))
           (latex-babel-execute-inline call :eval)
           (setq count (1+ count)))))
      (when (called-interactively-p 'interactive)
@@ -477,6 +507,32 @@ The code runs in the session buffer and no results are inserted."
        (when (and buf (get-buffer buf))
          (display-buffer buf))))))
 
+(defun latex-babel--in-range-p (pos beg end)
+  "Return non-nil when POS lies in [BEG, END); a nil limit is open."
+  (and (or (null beg) (>= pos beg))
+       (or (null end) (< pos end))))
+
+(defun latex-babel--execute-range (beg end)
+  "Run each block, CALL line and inline call from BEG up to END.
+Each must begin at or after BEG and before END.  BEG and END may
+be nil for the start and end of the buffer.  They
+should be markers when they are not nil, so that results inserted
+above END move it.  Return how many ran."
+  (let ((count 0))
+    (latex-babel-map-executables-editing
+     (lambda (block)
+       ;; Read :eval with the file-wide %#+PROPERTY lines merged in,
+       ;; so a document-wide :eval never skips the block.
+       (when (and (latex-babel--in-range-p (latex-babel-block-begin block) beg end)
+                  (latex-babel-eval-allowed-p (latex-babel-block-raw-params block) :eval))
+         (latex-babel-execute-src-block block)
+         (setq count (1+ count))))
+     (lambda (call)
+       (when (and (latex-babel--in-range-p (latex-babel-call-begin call) beg end)
+                  (latex-babel-execute-call-line call :eval))
+         (setq count (1+ count)))))
+    (+ count (latex-babel-execute-inline-buffer beg end))))
+
 ;;;###autoload
 (defun latex-babel-execute-buffer ()
   "Run every source block and %#+CALL: line in the buffer, top to bottom.
@@ -485,19 +541,77 @@ bottom.  Blocks, calls and inline calls with :eval never or no are
 skipped, whether the value is set on them or in a %#+PROPERTY line."
   (interactive)
   (latex-babel-with-lookup-cache
-   (let ((count 0))
-     (latex-babel-map-executables-editing
-      (lambda (block)
-        ;; Read :eval with the file-wide %#+PROPERTY lines merged in,
-        ;; so a document-wide :eval never skips the block.
-        (when (latex-babel-eval-allowed-p (latex-babel-block-raw-params block) :eval)
-          (latex-babel-execute-src-block block)
-          (setq count (1+ count))))
-      (lambda (call)
-        (when (latex-babel-execute-call-line call :eval)
-          (setq count (1+ count)))))
-     (setq count (+ count (latex-babel-execute-inline-buffer)))
-     (message "latex-babel: ran %d blocks and inline calls" count))))
+   (message "latex-babel: ran %d blocks and inline calls"
+            (latex-babel--execute-range nil nil))))
+
+;;; Sections
+
+(defconst latex-babel-section-levels
+  '("part" "chapter" "section" "subsection" "subsubsection" "paragraph" "subparagraph")
+  "LaTeX sectioning commands, from the highest level to the lowest.")
+
+(defun latex-babel--section-regexp ()
+  "Return a regexp for a sectioning command at the start of a line.
+Group 1 is the command name without the backslash."
+  (concat "^[ \t]*\\\\" (regexp-opt latex-babel-section-levels t) "\\*?[ \t]*[[{]"))
+
+(defun latex-babel-section-bounds ()
+  "Return (BEG . END) of the section that point is in.
+The section starts at the nearest sectioning command at or above
+point and ends at the next command of the same or a higher level,
+at \\end{document}, or at the end of the buffer, so a \\section
+includes its \\subsection parts, as an Org subtree includes its
+children.  Before the first sectioning command, the section is the
+text from the start of the buffer to that command."
+  (save-excursion
+    (save-match-data
+      (let ((re (latex-babel--section-regexp))
+            (case-fold-search nil))
+        (end-of-line)
+        (if (not (re-search-backward re nil t))
+            (cons (point-min)
+                  (progn (goto-char (point-min))
+                         (if (re-search-forward re nil t)
+                             (line-beginning-position)
+                           (latex-babel--document-end))))
+          (let* ((beg (line-beginning-position))
+                 (level (cl-position (match-string 1) latex-babel-section-levels
+                                     :test #'equal))
+                 (end nil))
+            (forward-line 1)
+            (while (and (not end) (re-search-forward re nil t))
+              (when (<= (cl-position (match-string 1) latex-babel-section-levels
+                                     :test #'equal)
+                        level)
+                (setq end (line-beginning-position))))
+            (cons beg (min (or end (point-max))
+                           (progn (goto-char beg) (latex-babel--document-end))))))))))
+
+(defun latex-babel--document-end ()
+  "Return the start of the \\end{document} line after point, or the buffer end."
+  (save-excursion
+    (if (re-search-forward "^[ \t]*\\\\end{document}" nil t)
+        (line-beginning-position)
+      (point-max))))
+
+;;;###autoload
+(defun latex-babel-execute-section ()
+  "Run each block, CALL line and inline call in the section at point.
+This is the LaTeX form of Org's `org-babel-execute-subtree': the
+section reaches from its \\section (or \\chapter, \\subsection and
+so on) to the next heading of the same or a higher level, so its
+subsections run too.  Return how many ran."
+  (interactive)
+  (latex-babel-with-lookup-cache
+   (let* ((bounds (latex-babel-section-bounds))
+          (beg (copy-marker (car bounds)))
+          (end (copy-marker (cdr bounds))))
+     (unwind-protect
+         (let ((count (latex-babel--execute-range beg end)))
+           (message "latex-babel: ran %d blocks and calls in this section" count)
+           count)
+       (set-marker beg nil)
+       (set-marker end nil)))))
 
 ;;;###autoload
 (defun latex-babel-execute-project ()

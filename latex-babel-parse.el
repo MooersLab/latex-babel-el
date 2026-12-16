@@ -71,7 +71,9 @@ Group 1 is an optional cache hash and group 2 the block name.")
 (cl-defstruct (latex-babel-block (:constructor latex-babel-block--create)
                                  (:copier nil))
   "A source block found in a LaTeX buffer.
-All positions are buffer positions at the time of parsing."
+All positions are buffer positions at the time of parsing.  A block
+from the Library of Babel has no positions; its header arguments are
+in PARAMS instead of HEADER-STRING."
   lang          ; org-babel language name, or nil if unknown
   body          ; the code, with common indentation removed
   header-string ; all %#+header: text joined by spaces
@@ -81,7 +83,8 @@ All positions are buffer positions at the time of parsing."
   begin         ; start of the \begin line
   end           ; end of the \end line
   body-begin    ; start of the first code line
-  body-end)     ; start of the \end line
+  body-end      ; start of the \end line
+  params)       ; header arguments already parsed, as an alist, or nil
 
 (defun latex-babel-begin-regexp ()
   "Return a regexp that matches the \\begin line of any source block."
@@ -340,8 +343,9 @@ first, so the chapter inherits them and can override them."
   "Return the unprocessed header arguments of BLOCK.
 Merge, from weakest to strongest, the global org-babel defaults, the
 language defaults, the file-wide %#+PROPERTY: header-args lines,
-the file-wide header-args:LANG lines, the block's own header
-arguments, and EXTRA-PARAMS.  This is the only place that sets this
+the file-wide header-args:LANG lines, the parsed header arguments
+of a Library of Babel block, the block's own header arguments, and
+EXTRA-PARAMS.  This is the only place that sets this
 order, so every command sees the same header arguments.  :var values
 are left as written; `latex-babel-process-params' resolves them."
   (let ((lang (latex-babel-block-lang block)))
@@ -351,7 +355,8 @@ are left as written; `latex-babel-process-params' resolves them."
      (org-babel-parse-header-arguments (latex-babel-buffer-header-args))
      (and lang (org-babel-parse-header-arguments
                 (latex-babel-buffer-header-args lang)))
-     (org-babel-parse-header-arguments (latex-babel-block-header-string block))
+     (latex-babel-block-params block)
+     (org-babel-parse-header-arguments (or (latex-babel-block-header-string block) ""))
      extra-params)))
 
 ;;; Whether a block may run

@@ -27,7 +27,12 @@
 ;; With :comments link, each block is wrapped in two comment lines that
 ;; name the document and the block.  `latex-babel-detangle', run in a
 ;; tangled file, uses those lines to copy edited code back into the
-;; document.
+;; document, and `latex-babel-tangle-jump-to-source' uses them to go
+;; from a line of tangled code to the same line in the document.
+;;
+;; With :comments org, the paragraph of prose right above the block
+;; is copied into the tangled file as comments, so the code keeps its
+;; explanation.  :comments both writes the prose and the link lines.
 
 ;;; Code:
 
@@ -83,6 +88,29 @@ Ask the language's major mode, as `org-src-get-lang-mode' finds it."
   "Return TEXT as one comment line in LANG."
   (pcase-let ((`(,start . ,end) (latex-babel--comment-syntax lang)))
     (concat start " " text (if (string-empty-p end) "" (concat " " end)))))
+
+(defun latex-babel-block-prose (block)
+  "Return the paragraph of prose right above BLOCK, or nil.
+Blank lines between the paragraph and the block's header lines are
+skipped.  The paragraph runs upward to the next blank line, and stops
+early at a line that belongs to something else: an \\end{...} line
+or a %#+ comment line, which close an earlier block or its results.
+Other comment lines that start with % are left out of the result."
+  (save-excursion
+    (goto-char (latex-babel-block-header-begin block))
+    (let ((lines nil))
+      (forward-line -1)
+      (while (and (not (bobp)) (looking-at "^[ \t]*$"))
+        (forward-line -1))
+      (while (and (not (looking-at "^[ \t]*$"))
+                  (not (looking-at "^[ \t]*\\(?:\\\\end{\\|%#\\+\\)"))
+                  (progn
+                    (unless (looking-at "^[ \t]*%")
+                      (push (string-trim (buffer-substring-no-properties
+                                          (point) (line-end-position)))
+                            lines))
+                    (zerop (forward-line -1)))))
+      (and lines (string-join lines "\n")))))
 
 (defun latex-babel--block-id (block index)
   "Return the identifier of BLOCK for link comments.
@@ -155,9 +183,17 @@ target file."
                    (padline (not (equal (cdr (assq :padline params)) "no")))
                    (body (latex-babel--tangle-body block params))
                    (id (latex-babel--block-id block index))
-                   (link (member comments '("link" "yes" "both" "noweb"))))
+                   (link (member comments '("link" "yes" "both" "noweb")))
+                   (prose (and (member comments '("org" "both"))
+                               (latex-babel-block-prose block))))
         (push (concat
                (if (and padline parts) "\n" "")
+               (if prose
+                   (mapconcat (lambda (line)
+                                (concat (latex-babel--comment-line lang line) "\n"))
+                              (split-string prose "\n")
+                              "")
+                 "")
                (if link
                    (concat (latex-babel--comment-line
                             lang (format "[latex-babel] begin: %s :: %s" doc-name id))
@@ -270,6 +306,61 @@ runs Emacs with --batch and calls this function on doc.tex."
   (with-current-buffer (latex-babel-find-file-plain (expand-file-name file))
     (let ((default-directory (file-name-directory (expand-file-name file))))
       (latex-babel-tangle))))
+
+;;; Jumping back to the document
+
+(defun latex-babel--tangled-block-at-point ()
+  "Return (DOC ID OFFSET COLUMN) for the tangled code at point, or nil.
+DOC is the document file named in the enclosing link comments, ID
+the block, OFFSET the number of code lines above point inside the
+block, and COLUMN the column of point."
+  (save-excursion
+    (let ((pos (point))
+          (col (current-column))
+          found)
+      (end-of-line)
+      (while (and (not found) (re-search-backward latex-babel--link-regexp nil t))
+        (when (equal (match-string 1) "begin")
+          (let ((doc (match-string-no-properties 2))
+                (id (match-string-no-properties 3))
+                (start (line-beginning-position 2)))
+            (save-excursion
+              (end-of-line)
+              (when (and (re-search-forward latex-babel--link-regexp nil t)
+                         (equal (match-string 1) "end")
+                         (>= pos start)
+                         (< pos (line-beginning-position)))
+                (setq found (list doc id
+                                  (count-lines start (save-excursion
+                                                       (goto-char pos)
+                                                       (line-beginning-position)))
+                                  col)))))))
+      found)))
+
+;;;###autoload
+(defun latex-babel-tangle-jump-to-source ()
+  "Go from the tangled code at point to the same line in its document.
+The file must have been tangled with :comments link (or yes, both or
+noweb), because the link comments name the document and the block.
+This is the latex-babel form of `org-babel-tangle-jump-to-org'.  The
+line is counted inside the block, so it is exact when the block has
+no :var assignments or noweb references that tangling expanded."
+  (interactive)
+  (pcase-let* ((`(,doc ,id ,offset ,col)
+                (or (latex-babel--tangled-block-at-point)
+                    (user-error "Point is not inside a block tangled with :comments link")))
+               (file (expand-file-name doc default-directory)))
+    (unless (file-readable-p file)
+      (user-error "Cannot read the document %s" file))
+    (pop-to-buffer (find-file-noselect file))
+    (let ((block (or (latex-babel--find-block-by-id id)
+                     (user-error "No block %s in %s" id file))))
+      (goto-char (latex-babel-block-body-begin block))
+      (forward-line (min offset (max 0 (1- (count-lines
+                                             (latex-babel-block-body-begin block)
+                                             (latex-babel-block-body-end block))))))
+      (move-to-column col)
+      (point))))
 
 ;;; Detangling
 

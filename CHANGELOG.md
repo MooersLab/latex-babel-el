@@ -3,6 +3,22 @@
 All notable changes to latex-babel-el are listed here.
 Versions follow the phases of `latex-babel-el-plan.org`.
 
+## Unreleased
+
+Phase 10: nine more org-babel features that fit without a phase of their own. `:async` is still left for later.
+
+- `:file-mode` sets the permissions of a `:file` result. It takes Org's `(identity #o755)`, `o755`, `#o755`, or a bare `755`, which Org reads as a decimal number that is no file mode and latex-babel reads as octal (`latex-babel-file-mode-value`).
+- `:results drawer` writes raw fences, as `:results raw` does, because LaTeX has no drawers.
+- `:file-desc` becomes the caption of a figure result when the block has no `:caption`, because a caption is what describes a figure in LaTeX.
+- `latex-babel-execute-section` (`C-c , s`) runs the blocks, CALL lines and inline calls of the section at point, the LaTeX form of `org-babel-execute-subtree`. A section runs to the next heading of the same or a higher level, so subsections are included (`latex-babel-section-bounds`). `latex-babel-execute-buffer` now shares the same code.
+- `latex-babel-goto-named-src-block` (`C-c , g`) jumps to a block by name, with completion over every file of the document; `latex-babel-mark-block` (`C-c , h`) marks the code; `latex-babel-demarcate-block` (`C-c , d`) splits a block at point, copying its `\begin` line and `%#+header:` lines but not its name, or inserts a block outside one.
+- `latex-babel-view-src-block-info` (`C-c , I`) shows a block's name, language, lines, results and every header argument it runs with. `latex-babel-check-src-block` (`C-c , C`) reports unknown header arguments, unknown `:results` and `:exports` words and a missing backend.
+- The Library of Babel: `latex-babel-lob-ingest` adds the named blocks of an Org file (through `org-babel-lob-ingest`), a LaTeX file or the current buffer to `org-babel-library-of-babel`. Names that the document does not have are looked up there, for `:var`, `:post`, `%#+CALL:` and `\lbcall`. Library blocks run in the asking document and are never cached. Blocks gained a `params` slot for their already parsed header arguments. New file latex-babel-lob.el.
+- `latex-babel-completion-at-point`, on `completion-at-point-functions` in `latex-babel-mode`, completes header argument names and fixed values on `%#+header:`, `%#+PROPERTY: header-args` and `%#+CALL:` lines. `latex-babel-insert-header-arg` (`C-c , j`) adds one with completion, and `latex-babel-insert-src-block` (`C-c , <`) inserts an empty block in `latex-babel-template-environment`. New file latex-babel-tools.el holds these commands and the ones above.
+- `latex-babel-tangle-jump-to-source` goes from a line of code in a file tangled with `:comments link` to the same line in the document.
+- `:comments org` copies the paragraph right above a block into the tangled file as comments, and `:comments both` writes that paragraph and the link comments (`latex-babel-block-prose`). The paragraph stops at a blank line, an `\end{...}` line or a `%#+` line, and `%` comment lines are left out.
+- New test file test/latex-babel-tools-test.el with 19 tests; the Makefile runs it and byte-compiles the two new files.
+
 ## 0.11.0 (2026-12-15)
 
 Phase 9: the org-babel features that a reviewer would most likely notice were missing.

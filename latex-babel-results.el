@@ -212,8 +212,14 @@ takes no argument, such as (\"verbatim\" . nil)."
 (defun latex-babel-format-file (file params)
   "Return LaTeX code to display FILE, using PARAMS for options.
 Graphics get \\includegraphics, with :width as an option and with a
-figure float when :caption or :label is given."
-  (let* ((ext (downcase (or (file-name-extension file) "")))
+figure float when :caption or :label is given.  Org's :file-desc,
+the text of a link to the file, becomes the caption when there is
+no :caption, because a caption is what describes a figure in LaTeX."
+  (let* ((desc (latex-babel--param params :file-desc))
+         (params (if (and desc (not (latex-babel--param params :caption)))
+                     (cons (cons :caption desc) params)
+                   params))
+         (ext (downcase (or (file-name-extension file) "")))
          (stem (if (member ext '("tex")) (file-name-sans-extension file) file)))
     (cond
      ((member ext latex-babel-graphics-extensions)
@@ -241,7 +247,9 @@ and row."
   (cond
    ((member "org" rp) 'org)
    ((member "file" rp) 'file)
-   ((or (member "raw" rp) (member "latex" rp)) 'raw)
+   ;; LaTeX has no drawers; raw fences play the same part of a
+   ;; container whose text is used as it is.
+   ((or (member "raw" rp) (member "latex" rp) (member "drawer" rp)) 'raw)
    ((member "list" rp) 'list)
    ((or (member "verbatim" rp) (member "scalar" rp) (member "output" rp)) 'verbatim)
    ((or (member "table" rp) (member "vector" rp) (latex-babel--table-like-p value)) 'table)

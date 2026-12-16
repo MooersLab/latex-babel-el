@@ -38,6 +38,8 @@ See `examples/demo.tex` for a document that was run with `latex-babel-execute-bu
 - [Passing data with `:var`](#passing-data-with-var)
 - [Post-processing with `:post`](#post-processing-with-post)
 - [Calling a block again with `%#+CALL:`](#calling-a-block-again-with-call)
+- [The Library of Babel](#the-library-of-babel)
+- [Finding, checking and writing blocks](#finding-checking-and-writing-blocks)
 - [Tangling](#tangling)
 - [Weaving and compiling](#weaving-and-compiling)
 - [Documents split over several files](#documents-split-over-several-files)
@@ -215,6 +217,15 @@ For AUCTeX or latexmk runs outside Emacs, `M-x latex-babel-copy-sty` copies the 
 | `C-c , B`   | `latex-babel-execute-project` (run every file of the document)      |
 | `C-c , T`   | `latex-babel-tangle-project` (tangle every file of the document)    |
 | `C-c , f`   | `latex-babel-find-master-file` (visit the main file)                |
+| `C-c , s`   | `latex-babel-execute-section` (run the blocks of the current `\section`, with its subsections) |
+| `C-c , g`   | `latex-babel-goto-named-src-block` (jump to a block by name, in any file of the document) |
+| `C-c , h`   | `latex-babel-mark-block` (mark the code of the block)               |
+| `C-c , d`   | `latex-babel-demarcate-block` (split the block at point; outside a block, insert one) |
+| `C-c , I`   | `latex-babel-view-src-block-info` (name, language and header arguments) |
+| `C-c , C`   | `latex-babel-check-src-block` (look for unknown header arguments)   |
+| `C-c , j`   | `latex-babel-insert-header-arg` (add a header argument with completion) |
+| `C-c , <`   | `latex-babel-insert-src-block` (insert an empty block)              |
+| `M-TAB`     | `completion-at-point` completes header arguments on `%#+header:` lines |
 
 ## How it compares with knitr and PythonTeX
 
@@ -234,8 +245,9 @@ Because the results are written into the document, a co-author without Emacs can
 | list of lists, `:results table`          | booktabs `tabular` (header row when the second row is `hline`)     |
 | table plus `:caption` or `:label`        | `table` float with `\centering`, `\caption` and `\label`          |
 | `:results list`                          | `itemize`                                                          |
-| `:results raw` or `:results latex`       | the text itself, between `%#+begin_raw_results` fences             |
-| `:results file :file x.png`              | `\includegraphics` (`:width`, `:caption`, `:label` add options)    |
+| `:results raw`, `latex` or `drawer`      | the text itself, between `%#+begin_raw_results` fences             |
+| `:results file :file x.png`              | `\includegraphics` (`:width`, `:caption`, `:label` add options; `:file-desc` is the caption when there is no `:caption`) |
+| `:file-mode o755`                        | the file gets those permissions, as with `chmod 755`               |
 | `:results file :file x.tex`              | `\input{x}`                                                        |
 | `:results file :file x.txt`              | `\VerbatimInput{x.txt}`                                            |
 | `:results silent` or `none`              | nothing in the buffer                                              |
@@ -243,6 +255,10 @@ Because the results are written into the document, a co-author without Emacs can
 | `:results append` or `prepend`           | new results joined to the old ones instead of replacing them       |
 
 Table cells are escaped for LaTeX. Set `latex-babel-escape-table-cells` to nil when cells hold LaTeX markup on purpose.
+
+LaTeX has no drawers, so `:results drawer` writes the same raw fences as `:results raw`.
+Write `:file-mode` as `o755` or `#o755`, or as Org's `(identity #o755)`.
+A bare `755` also works, because Org reads it as the decimal number 755, which is no file mode, and latex-babel reads such a number as octal.
 
 ### Choosing the environment with `:wrap`
 
@@ -367,6 +383,37 @@ The area is \lbcall{square(x=3)}\lbresult{9} square meters.
 Header arguments go in an optional first argument, as in `\lbcall[:results raw]{square(x=3)}`.
 `latex-babel.sty` makes `\lbcall` print nothing, so the reader sees only the value.
 
+## The Library of Babel
+
+The Library of Babel is a shelf of named blocks that every document can borrow from, like a lab's shared protocol binder.
+latex-babel reads the same shelf as Org, `org-babel-library-of-babel`, so one library serves Org files and LaTeX documents alike.
+
+```elisp
+(latex-babel-lob-ingest "~/lib/library.org")  ; named blocks of an Org file
+(latex-babel-lob-ingest "~/lib/library.tex")  ; %#+name: blocks of a LaTeX file
+```
+
+Put these lines in your init file, or run `M-x latex-babel-lob-ingest`; with no file, it adds the named blocks of the current buffer.
+A name that the document does not have, in any of its files, is then looked up in the library.
+That works for `:var`, `:post`, `%#+CALL:` lines and `\lbcall`.
+A library block runs in the document that asks for it, so its `:file` results and `:dir` start from that document's folder.
+A block in the document hides a library block with the same name.
+Library blocks are never cached, because they have no place in a buffer to keep results.
+
+## Finding, checking and writing blocks
+
+These commands are the latex-babel forms of Org's `C-c C-v` commands.
+
+- `C-c , s` runs every block, CALL line and inline call of the section at point, as Org's `org-babel-execute-subtree` does. The section starts at the nearest `\part`, `\chapter`, `\section`, `\subsection`, `\subsubsection`, `\paragraph` or `\subparagraph` above point and ends at the next heading of the same or a higher level, so a `\section` includes its subsections. Before the first heading, the section is the preamble and the text up to that heading.
+- `C-c , g` jumps to a block by name, with completion over every named block of the document. A block in another file opens that file. `C-u C-SPC` goes back.
+- `C-c , h` marks the code of the block, for example to copy it.
+- `C-c , d` splits the block at the current line into two blocks. The second block gets the same `\begin` line and `%#+header:` lines, but no name. Outside a block, it inserts an empty block.
+- `C-c , I` shows the block's name, language, lines and every header argument it runs with, including Org's defaults and `%#+PROPERTY` lines, without running anything.
+- `C-c , C` checks the block for header arguments that neither Org, the language's backend nor latex-babel knows, for unknown `:results` and `:exports` words, and for a missing backend. It catches typos such as `:reslts`.
+- `M-TAB` (`completion-at-point`) completes header argument names after a colon on `%#+header:`, `%#+PROPERTY: header-args` and `%#+CALL:` lines, and the words of `:results`, `:exports` and the other arguments with a fixed set of values.
+- `C-c , j` adds a header argument to the block at point on a new `%#+header:` line, with the same completion.
+- `C-c , <` inserts an empty block after asking for the language and an optional name, as Org's `<s TAB` template does. The language is written the way the environment expects: as the argument of `minted` and `lbsrc`, as `language=` for `lstlisting`, and as a `:lang` header for `Verbatim`. `latex-babel-template-environment` sets the environment (by default `minted`).
+
 ## File-wide defaults
 
 ```latex
@@ -432,6 +479,8 @@ Blocks for the same file are joined in document order.
 | `:mkdirp yes`          | create missing folders                                                        |
 | `:shebang #!/bin/sh`   | add the line at the top and make the file executable                          |
 | `:comments link`       | wrap each block in begin and end comments that name the document and the block |
+| `:comments org`        | copy the paragraph of prose above the block into the file as comments         |
+| `:comments both`       | both of the above                                                             |
 | `:var n=4`             | write the assignment in the target language before the code                   |
 | `:padline no`          | no blank line between blocks                                                  |
 
@@ -444,6 +493,21 @@ When a file was tangled with `:comments link`, open it, edit the code, and run `
 Each block between its begin and end comments is copied back into the document, and the original indentation is kept.
 Save the document afterward to keep the change.
 Blocks are matched by their `%#+name:`, or by their position in the document when they have no name, so name the blocks you plan to detangle.
+
+### Jumping from tangled code to the document
+
+In a file tangled with `:comments link`, put point on a line of code and run `M-x latex-babel-tangle-jump-to-source`, the latex-babel form of `org-babel-tangle-jump-to-org`.
+The document opens at the same line and column of the block.
+The line is exact when the block has no `:var` assignments or noweb references that tangling expanded.
+Bind the command to a key in the modes of your tangled files, for example `(define-key python-mode-map (kbd "C-c j") #'latex-babel-tangle-jump-to-source)`.
+
+### Prose as comments with `:comments org`
+
+With `:comments org`, the paragraph right above the block is copied into the tangled file as comment lines, so the code keeps its explanation.
+Org copies the text of the heading's section; LaTeX has no such unit, so latex-babel takes the nearest paragraph, which is usually the sentence that introduces the block.
+The paragraph runs upward from the block's header lines to the next blank line.
+It stops early at an `\end{...}` line or a `%#+` line, which belong to an earlier block or its results, so a block right below another block gets no prose.
+LaTeX comment lines that start with `%` are left out, and the text is copied as written, with its markup.
 
 ## Weaving and compiling
 
@@ -682,6 +746,7 @@ It leaves out `latex-babel-polymode.el`, because MELPA requires every dependency
 
 | Version | Changes | Date |
 |:--------|:--------|:-----|
+| Unreleased | Phase 10, nine more org-babel features: `:file-mode`; `:results drawer` and `:file-desc`; running the blocks of one section (`C-c , s`); going to, marking and splitting blocks (`C-c , g`, `h`, `d`); block info and a header check (`C-c , I`, `C`); the Library of Babel; header-argument completion and a block template (`C-c , j`, `<`); a jump from tangled code back to the document; and `:comments org`. 176 tests. | |
 | 0.11.0 | Phase 9: `:wrap` picks the results environment per block. `:post` passes results through another named block with `*this*`. `:results append` and `prepend` keep earlier results. `%#+CALL:` lines run a named block with new arguments, and `\lbcall{name(args)}` does the same inline. 157 tests. | 2026-12-15 |
 | 0.10.0 | Maintainability pass. Fixes: inline calls now run from top to bottom, and `:eval never` set in `%#+PROPERTY` or on an inline call no longer stops `latex-babel-execute-buffer`. Detangle and the edit buffer now keep the indentation of a block whose first line is indented more than the rest. One `:eval` check, one header-argument merge, one marker-based block walker, one indentation rule and shared regexps replace duplicated code. The load order between files goes one way, and names shared across files are public. A per-command cache makes multi-file documents about 2.5 times faster. The package byte-compiles again on Emacs 30 and later, so CI passes on every Emacs version it tests. 134 tests. | 2026-12-15 |
 | 0.9.0 | Jupyter kernels through emacs-jupyter: `jupyter` and `jupyter-LANG` blocks run synchronously in a hidden Org buffer, and their Org text results go into a minted `org` block. New `:results org`. GIF of the Jupyter workflow. 125 tests. | 2026-12-14 |

@@ -2,6 +2,7 @@
 
 [![test](https://github.com/MooersLab/latex-babel-el/actions/workflows/test.yml/badge.svg)](https://github.com/MooersLab/latex-babel-el/actions/workflows/test.yml)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPL%20v3%2B-blue.svg)](LICENSE)
+[![Style file: GPL v3+ or LPPL 1.3c](https://img.shields.io/badge/latex--babel.sty-GPL%20v3%2B%20or%20LPPL%201.3c-blue.svg)](#license)
 [![Images: CC BY 4.0](https://img.shields.io/badge/Images-CC%20BY%204.0-lightgrey.svg)](images/LICENSE)
 [![Emacs 29.1+](https://img.shields.io/badge/Emacs-29.1%2B-7F5AB6.svg?logo=gnu-emacs&logoColor=white)](https://www.gnu.org/software/emacs/)
 [![Org 9.6+](https://img.shields.io/badge/Org-9.6%2B-77AA99.svg)](https://orgmode.org/)
@@ -819,7 +820,7 @@ It leaves out `latex-babel-polymode.el`, because MELPA requires every dependency
 ## License
 
 - **Code.** The Emacs Lisp files and the tests are licensed under the [GNU General Public License, version 3 or later](LICENSE).
-- **Style file.** `latex-babel.sty` is licensed under the LaTeX Project Public License, version 1.3c.
+- **Style file.** `latex-babel.sty` is dual-licensed, so you may use it under the GNU General Public License, version 3 or later, or under the [LaTeX Project Public License, version 1.3c](https://www.latex-project.org/lppl/lppl-1-3c/) or later (SPDX `GPL-3.0-or-later OR LPPL-1.3c`). The GPL matches the Emacs Lisp code it ships with, and the LPPL is the usual license on CTAN, so the file can also be distributed with TeX Live and MiKTeX.
 - **Images.** The screenshots and animations in `images/` are licensed under the [Creative Commons Attribution 4.0 International License](images/LICENSE) (CC BY 4.0).
 
 Copyright (C) 2026 Blaine Mooers.

@@ -3,6 +3,10 @@
 All notable changes to latex-babel-el are listed here.
 Versions follow the phases of `latex-babel-el-plan.org`.
 
+## Unreleased
+
+- `latex-babel.sty` is now dual-licensed under `GPL-3.0-or-later OR LPPL-1.3c`, so it matches the Emacs Lisp code and can still go to CTAN. Before, it was under the LPPL 1.3c alone. The README license section and badges say so.
+
 ## 0.12.0 (2026-12-16)
 
 Phase 10, `:async`, the fixes from the second maintainability review and a new Info manual.

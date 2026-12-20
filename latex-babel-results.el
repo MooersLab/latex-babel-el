@@ -274,6 +274,24 @@ minted[frame=single]{python}\"."
                 (rest (match-string 2 v)))
             (cons env (and (not (string-empty-p rest)) rest))))))))
 
+(defun latex-babel--format-by-kind (kind value params)
+  "Return the LaTeX text for VALUE formatted as KIND.
+KIND is a symbol from `latex-babel--result-kind': org, file, raw,
+list, table, row or verbatim.  PARAMS are the block's processed
+header arguments, which tables and files read."
+  (pcase kind
+    ('org (latex-babel-format-org value))
+    ('file (latex-babel-format-file (format "%s" value) params))
+    ('raw (latex-babel-format-raw value))
+    ('list (latex-babel-format-list value))
+    ('table (latex-babel-table-to-tabular
+             (cond ((latex-babel--table-like-p value) value)
+                   ((listp value) (list value))
+                   (t (list (list value))))
+             params))
+    ('row (latex-babel-table-to-tabular (list value) params))
+    (_ (latex-babel-format-verbatim value))))
+
 (defun latex-babel-format-result (value params)
   "Return the LaTeX text for VALUE, chosen by the :result-params in PARAMS.
 With :wrap, text results (verbatim, raw and Org text) go straight
@@ -286,19 +304,7 @@ and then put inside the named environment."
     (if (and wrap (memq kind '(org raw verbatim)))
         (latex-babel--wrap-env (car wrap) (cdr wrap)
                                (string-trim-right (latex-babel-value-to-string value)))
-      (let ((text
-             (pcase kind
-               ('org (latex-babel-format-org value))
-               ('file (latex-babel-format-file (format "%s" value) params))
-               ('raw (latex-babel-format-raw value))
-               ('list (latex-babel-format-list value))
-               ('table (latex-babel-table-to-tabular
-                        (cond ((latex-babel--table-like-p value) value)
-                              ((listp value) (list value))
-                              (t (list (list value))))
-                        params))
-               ('row (latex-babel-table-to-tabular (list value) params))
-               (_ (latex-babel-format-verbatim value)))))
+      (let ((text (latex-babel--format-by-kind kind value params)))
         (if wrap
             ;; The formatted text may hold the same environment, such as
             ;; a tabular inside :wrap tabular; the results reader counts

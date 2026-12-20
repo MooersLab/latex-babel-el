@@ -436,6 +436,24 @@ on, or nil when the block had none; then the placeholder is removed."
           (delete-region (car region) (cdr region))
           (insert old))))))
 
+(defun latex-babel--async-shows-placeholder-p (result-params)
+  "Return non-nil when an :async run should show a placeholder now.
+RESULT-PARAMS are the block's :result-params.  :results append and
+prepend keep the old results in place while the block runs, and
+silent and none write no results at all."
+  (not (or (member "append" result-params) (member "prepend" result-params)
+           (member "silent" result-params) (member "none" result-params))))
+
+(defun latex-babel--block-at-marker (marker)
+  "Return the source block whose \\begin line is at MARKER, or nil.
+Return nil when the block was deleted or moved while it ran, so the
+results of an :async run never land on another block."
+  (let ((block (save-excursion
+                 (goto-char marker)
+                 (end-of-line)
+                 (latex-babel-block-at-point))))
+    (and block (= (latex-babel-block-begin block) marker) block)))
+
 (defun latex-babel--start-async (block params hash)
   "Start BLOCK with processed PARAMS in a child Emacs.
 Write a placeholder in its results now, unless :results append or
@@ -452,8 +470,7 @@ results back.  HASH is the cache hash for the %#+RESULTS line, or nil."
          (lang (latex-babel-block-lang block))
          (body (latex-babel-block-expanded-body block params :eval)))
     (latex-babel-executor lang)
-    (unless (or (member "append" rp) (member "prepend" rp)
-                (member "silent" rp) (member "none" rp))
+    (when (latex-babel--async-shows-placeholder-p rp)
       (latex-babel-insert-result latex-babel--async-placeholder
                                  '((:result-params "replace" "verbatim"))
                                  block))
@@ -464,12 +481,9 @@ results back.  HASH is the cache hash for the %#+RESULTS line, or nil."
            (set-marker marker nil)
          (with-current-buffer buf
            (unwind-protect
-               (let ((block (save-excursion
-                              (goto-char marker)
-                              (end-of-line)
-                              (latex-babel-block-at-point))))
+               (let ((block (latex-babel--block-at-marker marker)))
                  (cond
-                  ((or (null block) (/= (latex-babel-block-begin block) marker))
+                  ((null block)
                    (message "latex-babel: the %s block that ran asynchronously is gone" lang))
                   ((eq status 'ok)
                    (latex-babel-with-lookup-cache

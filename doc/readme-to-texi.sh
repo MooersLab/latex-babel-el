@@ -8,8 +8,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # Leave out the title, the badges, the table of contents, the
-# screenshots and everything from the update history on, because Info
-# cannot show them or the manual says them in its own header.
+# screenshots and the update history, because Info cannot show them
+# or the manual says them in its own header.  The sections from
+# "Related packages" on (related packages, license, funding) are kept.
 # Links to other README sections become plain text.
 awk '
   /^# latex-babel-el/             { next }
@@ -18,6 +19,7 @@ awk '
   /^## Screenshots/               { skip = 1; next }
   /^## Example/                   { skip = 0 }
   /^## Update history/            { skip = 1 }
+  /^## Related packages/          { skip = 0 }
   /^!\[/                          { next }
   !skip
 ' README.md | sed -E 's/\[([^]]+)\]\(#[^)]*\)/\1/g' > "$tmp/body.md"

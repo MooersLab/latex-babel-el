@@ -135,6 +135,26 @@ for Org text from a Jupyter block shown in a minted org environment."
          (let ((case-fold-search t))
            (looking-at latex-babel-results-line-regexp)))))
 
+(defun latex-babel--read-header-lines (begin)
+  "Read the %#+ header comment lines just above position BEGIN.
+BEGIN is the start of a block's \\begin line.  Walk upward while the
+lines are header lines and return (HEADER-BEGIN NAME HEADERS):
+HEADER-BEGIN is the start of the topmost header line, or BEGIN when
+there is none; NAME is the value of the %#+name line, or nil; and
+HEADERS lists the values of the other header lines, top line first."
+  (save-excursion
+    (let ((header-begin begin)
+          name headers)
+      (goto-char begin)
+      (while (and (zerop (forward-line -1))
+                  (let ((case-fold-search t))
+                    (looking-at latex-babel--header-line-regexp)))
+        (setq header-begin (point))
+        (if (string= (downcase (match-string 1)) "name")
+            (setq name (match-string-no-properties 2))
+          (push (match-string-no-properties 2) headers)))
+      (list header-begin name headers))))
+
 (defun latex-babel--parse-block-at-begin ()
   "Parse the source block whose \\begin line the match data describes.
 Point must be at the start of that line.  Return a
@@ -152,19 +172,10 @@ the results of the block above."
       (goto-char body-begin)
       (when (and (not (latex-babel--results-env-p begin))
                  (re-search-forward end-re nil t))
-        (let ((body-end (line-beginning-position))
-              (end (line-end-position))
-              (header-begin begin)
-              name headers)
-          ;; Walk upward over the %#+ header comment lines.
-          (goto-char begin)
-          (while (and (zerop (forward-line -1))
-                      (let ((case-fold-search t))
-                        (looking-at latex-babel--header-line-regexp)))
-            (setq header-begin (point))
-            (if (string= (downcase (match-string 1)) "name")
-                (setq name (match-string-no-properties 2))
-              (push (match-string-no-properties 2) headers)))
+        (pcase-let* ((body-end (line-beginning-position))
+                     (end (line-end-position))
+                     (`(,header-begin ,name ,headers)
+                      (latex-babel--read-header-lines begin)))
           (let* ((header-string (string-join headers " "))
                  (lang (latex-babel-normalize-language
                         (or (latex-babel--header-lang header-string)

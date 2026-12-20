@@ -91,6 +91,50 @@ language backends read, such as the name of an interpreter."
           (car (read-from-string (buffer-substring-no-properties (point) (point-max))))
         (error (list 'error "the value of the block cannot be read back"))))))
 
+(defun latex-babel--async-emacs-program ()
+  "Return the Emacs program to run :async blocks with.
+This is `latex-babel-async-emacs' when it is set, else the Emacs
+that is running now."
+  (or latex-babel-async-emacs
+      (expand-file-name invocation-name invocation-directory)))
+
+(defun latex-babel--async-error-tail (err)
+  "Return the last 300 characters of buffer ERR, trimmed, or \"\"."
+  (if (buffer-live-p err)
+      (with-current-buffer err
+        (string-trim (buffer-substring-no-properties
+                      (max (point-min) (- (point-max) 300))
+                      (point-max))))
+    ""))
+
+(defun latex-babel--async-outcome (proc out err)
+  "Return the outcome of the finished child Emacs PROC.
+The outcome is (ok VALUE) or (error MESSAGE).  OUT is the buffer
+that holds the child's printed value and ERR the buffer that holds
+its error output; the end of ERR is added to an error message,
+unless the job was cancelled."
+  (let* ((cancelled (process-get proc 'latex-babel-cancelled))
+         (outcome (cond
+                   (cancelled (list 'error "cancelled"))
+                   ((eq (process-status proc) 'signal)
+                    (list 'error "the child Emacs was stopped"))
+                   (t (latex-babel--async-value out)))))
+    (if (and (eq (car outcome) 'error) (not cancelled))
+        (let ((tail (latex-babel--async-error-tail err)))
+          (if (string-empty-p tail)
+              outcome
+            (list 'error (concat (cadr outcome) ": " tail))))
+      outcome)))
+
+(defun latex-babel--async-cleanup (script out err)
+  "Delete the temporary SCRIPT file and kill buffers OUT and ERR.
+The stderr pipe process of ERR is deleted too."
+  (ignore-errors (delete-file script))
+  (when (buffer-live-p out) (kill-buffer out))
+  (let ((pipe (get-buffer-process err)))
+    (when pipe (delete-process pipe)))
+  (when (buffer-live-p err) (kill-buffer err)))
+
 (defun latex-babel-async-start (form callback &optional directory)
   "Run FORM in a child Emacs and call CALLBACK with the outcome.
 FORM is evaluated after `(require \\='latex-babel)', in DIRECTORY when it
@@ -117,35 +161,16 @@ ends, in whatever buffer is current then.  Return the process."
            :stderr err-pipe
            :coding 'utf-8
            :noquery t
-           :command (list (or latex-babel-async-emacs
-                              (expand-file-name invocation-name invocation-directory))
+           :command (list (latex-babel--async-emacs-program)
                           "-Q" "--batch" "-l" script)
            :sentinel
            (lambda (p _event)
              (when (memq (process-status p) '(exit signal))
                (setq latex-babel--async-jobs (delq p latex-babel--async-jobs))
-               (let ((outcome
-                      (cond
-                       ((process-get p 'latex-babel-cancelled)
-                        (list 'error "cancelled"))
-                       ((eq (process-status p) 'signal)
-                        (list 'error "the child Emacs was stopped"))
-                       (t (latex-babel--async-value out)))))
-                 (when (and (eq (car outcome) 'error) (buffer-live-p err)
-                            (not (process-get p 'latex-babel-cancelled)))
-                   (let ((tail (with-current-buffer err
-                                 (string-trim (buffer-substring-no-properties
-                                               (max (point-min) (- (point-max) 300))
-                                               (point-max))))))
-                     (unless (string-empty-p tail)
-                       (setq outcome (list 'error (concat (cadr outcome) ": " tail))))))
+               (let ((outcome (latex-babel--async-outcome p out err)))
                  (unwind-protect
                      (funcall callback (car outcome) (cadr outcome))
-                   (ignore-errors (delete-file script))
-                   (when (buffer-live-p out) (kill-buffer out))
-                   (let ((ep (get-buffer-process err)))
-                     (when ep (delete-process ep)))
-                   (when (buffer-live-p err) (kill-buffer err)))))))))
+                   (latex-babel--async-cleanup script out err))))))))
     (push proc latex-babel--async-jobs)
     proc))
 

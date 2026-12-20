@@ -65,12 +65,41 @@ is the indentation that was removed from each body line.")
   :keymap latex-babel-edit-mode-map
   :group 'latex-babel)
 
+(defun latex-babel-edit--buffer-name (block)
+  "Return the name of the edit buffer for BLOCK."
+  (format "*latex-babel edit %s%s*"
+          (or (latex-babel-block-lang block) "code")
+          (let ((name (latex-babel-block-name block)))
+            (if name (concat " " name) ""))))
+
+(defun latex-babel-edit--existing-buffer (body-begin)
+  "Return the live edit buffer for the block body at BODY-BEGIN, or nil.
+BODY-BEGIN is a marker or a position in the current document."
+  (cl-find-if (lambda (buf)
+                (and (buffer-live-p buf)
+                     (with-current-buffer buf
+                       ;; `=' compares markers by position.
+                       (= (nth 1 latex-babel-edit--source) body-begin))))
+              latex-babel-edit--active))
+
+(defun latex-babel-edit--set-major-mode (lang)
+  "Turn on the major mode for LANG in the current buffer.
+Fall back to `fundamental-mode' when LANG has no mode or its mode
+signals an error, so a broken mode never stops the edit."
+  (let ((mode (and lang (org-src-get-lang-mode lang))))
+    (if (and mode (fboundp mode))
+        (condition-case err
+            (funcall mode)
+          (error (message "latex-babel: %s failed (%s); using fundamental-mode"
+                          mode (error-message-string err))
+                 (fundamental-mode)))
+      (fundamental-mode))))
+
 ;;;###autoload
 (defun latex-babel-edit-src-block ()
   "Edit the code of the source block at point in its language's mode."
   (interactive)
   (let* ((block (latex-babel-block-at-point-or-error))
-         (lang (latex-babel-block-lang block))
          (doc (current-buffer))
          (raw (buffer-substring-no-properties (latex-babel-block-body-begin block)
                                               (latex-babel-block-body-end block)))
@@ -78,29 +107,13 @@ is the indentation that was removed from each body line.")
          (beg (copy-marker (latex-babel-block-body-begin block)))
          (end (copy-marker (latex-babel-block-body-end block) t))
          (offset (max 0 (- (point) (latex-babel-block-body-begin block))))
-         (existing (cl-find-if (lambda (b)
-                                 (and (buffer-live-p b)
-                                      (with-current-buffer b
-                                        (= (marker-position (nth 1 latex-babel-edit--source))
-                                           (marker-position beg)))))
-                               latex-babel-edit--active))
+         (existing (latex-babel-edit--existing-buffer beg))
          (buf (or existing
-                  (generate-new-buffer
-                   (format "*latex-babel edit %s%s*"
-                           (or lang "code")
-                           (let ((n (latex-babel-block-name block)))
-                             (if n (concat " " n) "")))))))
+                  (generate-new-buffer (latex-babel-edit--buffer-name block)))))
     (unless existing
       (with-current-buffer buf
         (insert (latex-babel-block-body block))
-        (let ((mode (and lang (org-src-get-lang-mode lang))))
-          (if (and mode (fboundp mode))
-              (condition-case err
-                  (funcall mode)
-                (error (message "latex-babel: %s failed (%s); using fundamental-mode"
-                                mode (error-message-string err))
-                       (fundamental-mode)))
-            (fundamental-mode)))
+        (latex-babel-edit--set-major-mode (latex-babel-block-lang block))
         (setq latex-babel-edit--source (list doc beg end indent))
         (latex-babel-edit-mode 1)
         (set-buffer-modified-p nil)

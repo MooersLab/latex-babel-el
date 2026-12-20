@@ -54,6 +54,7 @@ See `examples/demo.tex` for a document that was run with `latex-babel-execute-bu
   - [Troubleshooting the zmq module](#troubleshooting-the-zmq-module)
 - [Tests](#tests)
 - [Update history](#update-history)
+- [Related packages](#related-packages)
 - [License](#license)
 - [Funding](#funding)
 
@@ -80,7 +81,9 @@ Here the call reads the table above with `:var` and writes the mean into `\lbres
 
 A named booktabs table in the document becomes a Python list of rows.
 
-![A Python block reads a named LaTeX table through :var](images/varTable.png)
+With `C-c C-c`, the doubled rows come back as a new booktabs table.
+
+![A Python block reads a named LaTeX table through :var and returns a booktabs table](images/varTable.gif)
 
 ### Editing in the language's own mode
 
@@ -93,7 +96,14 @@ A named booktabs table in the document becomes a Python list of rows.
 `C-c , t` writes every block with a `:tangle` target to its file.
 With `:comments link`, each piece names its block, so `latex-babel-detangle` can copy edits back.
 
-![A LaTeX document and the Python file tangled from it](images/tangleLinks.png)
+![C-c , t tangles two blocks into bragg.py with link comments](images/tangleLinks.gif)
+
+### Running a block in the background
+
+A block with `:async yes` runs in a second Emacs.
+A placeholder stands in its results, you can keep editing, and the real results replace the placeholder when the block is done.
+
+![An :async block shows a placeholder and then its results while the document is edited](images/asyncRun.gif)
 
 ### A document split over several files
 
@@ -787,6 +797,8 @@ make checkdoc   # fails on any checkdoc warning
 make deps       # install package-lint, polymode and ESS into .deps
 make lint       # package-lint (run make deps once first)
 make where-ess  # show where ESS, AUCTeX, polymode and package-lint were found
+make spell      # codespell on the code, tests and documentation
+make texi info  # rebuild the Info manual from this README
 ```
 
 GitHub Actions runs the same steps on Emacs 29.4, 30.2, 31.1 and the development snapshot, and once more with the newest Org from GNU ELPA.
@@ -798,10 +810,40 @@ The changes in each version are in `CHANGELOG.md`.
 The MELPA recipe that will be submitted is in `melpa/latex-babel`.
 It leaves out `latex-babel-polymode.el`, because MELPA requires every dependency to be declared and latex-babel does not depend on polymode.
 
+## Code layout
+
+The package is split by job, like the stations of a kitchen.
+One file finds the blocks, one runs them, one writes the results, and so on.
+Each file requires only files that come before it in this table, so the load order goes one way.
+
+| File | What it does |
+|:-----|:-------------|
+| `latex-babel-project.el` | Options, the main file of a document of several files, and the per-command lookup cache |
+| `latex-babel-parse.el` | Finds blocks, header lines and results; merges header arguments; removes indentation |
+| `latex-babel-results.el` | Turns values into LaTeX (tables, lists, raw text, figures) and writes them under `%#+RESULTS:` |
+| `latex-babel-call.el` | Reads `%#+CALL:` lines and walks over blocks and calls together |
+| `latex-babel-inline.el` | Reads `\lbinline` and `\lbcall` in prose |
+| `latex-babel-async.el` | Runs `:async` blocks in a child Emacs |
+| `latex-babel-noweb.el` | Expands `<<name>>` references |
+| `latex-babel-lob.el` | The Library of Babel |
+| `latex-babel-ref.el` | Resolves `:var` references to blocks, tables and results |
+| `latex-babel-cache.el` | Hashes for `:cache yes` |
+| `latex-babel-exec.el` | Runs blocks through org-babel backends; `latex-babel-evaluate` is the one entry point for every kind of run |
+| `latex-babel-session.el` | Session commands |
+| `latex-babel-tangle.el` | Tangling and detangling |
+| `latex-babel-weave.el` | The woven file, latexmk and AUCTeX |
+| `latex-babel-edit.el` | The `C-c '` edit buffer |
+| `latex-babel-tools.el` | Navigation, checks, completion and templates |
+| `latex-babel.el` | The minor mode and its keys |
+| `latex-babel-polymode.el` | Optional polymode support |
+
+Each test file in `test/` covers one source file or feature, and `test/latex-babel-helpers-test.el` tests the small helper functions on their own.
+
 ## Update history
 
 | Version | Changes | Date |
 |:--------|:--------|:-----|
+| Unreleased | Readability refactor with no change in behavior. Seven long functions (parsing a block, weaving, formatting results, the edit buffer and `:async` runs) were split into small, documented helpers, with 13 new tests for them in test/latex-babel-helpers-test.el (208 tests). `latex-babel.sty` is dual-licensed under GPL-3.0-or-later or LPPL-1.3c. New GIFs of `:var`, tangling and `:async`. New "Related packages" section. | 2026-12-20 |
 | 0.12.0 | Phase 10, nine more org-babel features: `:file-mode`; `:results drawer` and `:file-desc`; running the blocks of one section (`C-c , s`); going to, marking and splitting blocks (`C-c , g`, `h`, `d`); block info and a header check (`C-c , I`, `C`); the Library of Babel; header-argument completion and a block template (`C-c , j`, `<`); a jump from tangled code back to the document; and `:comments org`. `:async yes` runs a block in a second Emacs and writes its results when it is done, while blocks with a `:session` still run in your Emacs; `C-c , K` stops running blocks. Fixes from the second maintainability review: buffer, section and project runs skip blocks with no language; a failed or cancelled `:async` run restores the old results; a `%#+CALL:` line on a `:cache yes` block keeps its own hash and does not rerun; sessions start in the folder where their blocks run; every kind of run goes through one function, `latex-babel-evaluate`; session commands moved to the new latex-babel-session.el; tests follow the source files. New Info manual (`C-h i m latex-babel`). 195 tests. | 2026-12-16 |
 | 0.11.0 | Phase 9: `:wrap` picks the results environment per block. `:post` passes results through another named block with `*this*`. `:results append` and `prepend` keep earlier results. `%#+CALL:` lines run a named block with new arguments, and `\lbcall{name(args)}` does the same inline. 157 tests. | 2026-12-15 |
 | 0.10.0 | Maintainability pass. Fixes: inline calls now run from top to bottom, and `:eval never` set in `%#+PROPERTY` or on an inline call no longer stops `latex-babel-execute-buffer`. Detangle and the edit buffer now keep the indentation of a block whose first line is indented more than the rest. One `:eval` check, one header-argument merge, one marker-based block walker, one indentation rule and shared regexps replace duplicated code. The load order between files goes one way, and names shared across files are public. A per-command cache makes multi-file documents about 2.5 times faster. The package byte-compiles again on Emacs 30 and later, so CI passes on every Emacs version it tests. 134 tests. | 2026-12-15 |
@@ -816,6 +858,23 @@ It leaves out `latex-babel-polymode.el`, because MELPA requires every dependency
 | 0.1.0 | Parser, execution through org-babel backends, `C-c C-c` and the minor mode. | 2026-12-14 |
 
 `CHANGELOG.md` has the same history in more detail.
+
+## Related packages
+
+Other Emacs Lisp packages from MooersLab for writing in LaTeX are listed below.
+
+- [latex-structure](https://github.com/MooersLab/latex-structure) brings more org-mode features to LaTeX in Emacs.
+- [latex-speed-commands-el](https://github.com/MooersLab/latex-speed-commands-el) is an analog of org-mode speed commands for LaTeX.
+- [latex-index-pulldown-el](https://github.com/MooersLab/latex-index-pulldown-el) offers a pulldown of index keys in LaTeX documents.
+- [latex-tempo](https://github.com/MooersLab/latex-tempo) inserts LaTeX templates in the style of org-tempo, such as `<f` and TAB for a figure.
+- [latex-fold-subsection-el](https://github.com/MooersLab/latex-fold-subsection-el) folds nested sections in LaTeX.
+- [beamer-section-fold](https://github.com/MooersLab/beamer-section-fold) folds the sections of beamer slides.
+- [beamer-slides-el](https://github.com/MooersLab/beamer-slides-el) assembles beamer slideshows.
+- [latex-parser-skill-el](https://github.com/MooersLab/latex-parser-skill-el) parses prose into subsections of a LaTeX document with a Claude skill.
+- [restore-latex-backslashes-el](https://github.com/MooersLab/restore-latex-backslashes-el) restores lost backslashes in LaTeX buffers and files.
+- [extract-index-el](https://github.com/MooersLab/extract-index-el), [extract-list-el](https://github.com/MooersLab/extract-list-el) and [extract-word-el](https://github.com/MooersLab/extract-word-el) pull index keys, lists, or a search term with its context out of many LaTeX files.
+- [expand-contractions-el](https://github.com/MooersLab/expand-contractions-el) expands English contractions in a buffer or in files.
+- [grammar-card-el](https://github.com/MooersLab/grammar-card-el) shows grammar suggestions from LanguageTool in pop-up cards.
 
 ## License
 

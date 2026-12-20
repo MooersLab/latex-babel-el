@@ -5,6 +5,10 @@ Versions follow the phases of `latex-babel-el-plan.org`.
 
 ## Unreleased
 
+- Readability refactor with no change in behavior. Long functions were split into small helpers that each do one job and have a docstring: `latex-babel--read-header-lines` (parse), `latex-babel--format-by-kind` (results), `latex-babel--weave-exports`, `latex-babel--missing-results-warning`, `latex-babel--weave-block-plan`, `latex-babel--apply-edits`, `latex-babel--strip-header-comments`, `latex-babel--weave-to-file` and `latex-babel--report-weave` (weave), `latex-babel--async-emacs-program`, `latex-babel--async-error-tail`, `latex-babel--async-outcome` and `latex-babel--async-cleanup` (async), `latex-babel--async-shows-placeholder-p` and `latex-babel--block-at-marker` (exec), and `latex-babel-edit--buffer-name`, `latex-babel-edit--existing-buffer` and `latex-babel-edit--set-major-mode` (edit).
+- New test file test/latex-babel-helpers-test.el with 13 tests of those helpers; the Makefile runs it. 208 tests.
+- New `make spell` target (codespell) and `.codespellrc` for the typos that the header check is meant to catch.
+- README: GIFs of `:var` with a table, tangling with link comments, and an `:async` run; new "Code layout" and "Related packages" sections; an "Unreleased" row in the update history. The Info manual was rebuilt and now also holds "Code layout", "Related packages", "License" and "Funding".
 - `latex-babel.sty` is now dual-licensed under `GPL-3.0-or-later OR LPPL-1.3c`, so it matches the Emacs Lisp code and can still go to CTAN. Before, it was under the LPPL 1.3c alone. The README license section and badges say so.
 
 ## 0.12.0 (2026-12-16)

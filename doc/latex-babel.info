@@ -67,6 +67,10 @@ manual.  See ‘examples/demo.tex’ for a document that was run with
 * Jupyter kernels::
 * Polymode optional::
 * Tests::
+* Code layout::
+* Related packages::
+* License::
+* Funding::
 
 
 File: latex-babel.info,  Node: Example,  Next: Installation,  Prev: Top,  Up: Top
@@ -1017,7 +1021,7 @@ latex-babel does not depend on polymode; ‘C-c '’ gives the same tools in
 a separate buffer.
 
 
-File: latex-babel.info,  Node: Tests,  Prev: Polymode optional,  Up: Top
+File: latex-babel.info,  Node: Tests,  Next: Code layout,  Prev: Polymode optional,  Up: Top
 
 23 Tests
 ********
@@ -1028,6 +1032,8 @@ make checkdoc   # fails on any checkdoc warning
 make deps       # install package-lint, polymode and ESS into .deps
 make lint       # package-lint (run make deps once first)
 make where-ess  # show where ESS, AUCTeX, polymode and package-lint were found
+make spell      # codespell on the code, tests and documentation
+make texi info  # rebuild the Info manual from this README
 
 GitHub Actions runs the same steps on Emacs 29.4, 30.2, 31.1 and the
 development snapshot, and once more with the newest Org from GNU ELPA.
@@ -1043,78 +1049,199 @@ that will be submitted is in ‘melpa/latex-babel’.  It leaves out
 ‘latex-babel-polymode.el’, because MELPA requires every dependency to be
 declared and latex-babel does not depend on polymode.
 
+
+File: latex-babel.info,  Node: Code layout,  Next: Related packages,  Prev: Tests,  Up: Top
+
+24 Code layout
+**************
+
+The package is split by job, like the stations of a kitchen.  One file
+finds the blocks, one runs them, one writes the results, and so on.
+Each file requires only files that come before it in this table, so the
+load order goes one way.
+
+File                        What it does
+------------------------------------------------------------------------------------------------------------------------------------------
+‘latex-babel-project.el’    Options, the main file of a document of several files, and the per-command lookup cache
+‘latex-babel-parse.el’      Finds blocks, header lines and results; merges header arguments; removes indentation
+‘latex-babel-results.el’    Turns values into LaTeX (tables, lists, raw text, figures) and writes them under ‘%#+RESULTS:’
+‘latex-babel-call.el’       Reads ‘%#+CALL:’ lines and walks over blocks and calls together
+‘latex-babel-inline.el’     Reads ‘\lbinline’ and ‘\lbcall’ in prose
+‘latex-babel-async.el’      Runs ‘:async’ blocks in a child Emacs
+‘latex-babel-noweb.el’      Expands ‘<<name>>’ references
+‘latex-babel-lob.el’        The Library of Babel
+‘latex-babel-ref.el’        Resolves ‘:var’ references to blocks, tables and results
+‘latex-babel-cache.el’      Hashes for ‘:cache yes’
+‘latex-babel-exec.el’       Runs blocks through org-babel backends; ‘latex-babel-evaluate’ is the one entry point for every kind of run
+‘latex-babel-session.el’    Session commands
+‘latex-babel-tangle.el’     Tangling and detangling
+‘latex-babel-weave.el’      The woven file, latexmk and AUCTeX
+‘latex-babel-edit.el’       The ‘C-c '’ edit buffer
+‘latex-babel-tools.el’      Navigation, checks, completion and templates
+‘latex-babel.el’            The minor mode and its keys
+‘latex-babel-polymode.el’   Optional polymode support
+
+Each test file in ‘test/’ covers one source file or feature, and
+‘test/latex-babel-helpers-test.el’ tests the small helper functions on
+their own.
+
+
+File: latex-babel.info,  Node: Related packages,  Next: License,  Prev: Code layout,  Up: Top
+
+25 Related packages
+*******************
+
+Other Emacs Lisp packages from MooersLab for writing in LaTeX are listed
+below.
+
+   • latex-structure (https://github.com/MooersLab/latex-structure)
+     brings more org-mode features to LaTeX in Emacs.
+   • latex-speed-commands-el
+     (https://github.com/MooersLab/latex-speed-commands-el) is an analog
+     of org-mode speed commands for LaTeX.
+   • latex-index-pulldown-el
+     (https://github.com/MooersLab/latex-index-pulldown-el) offers a
+     pulldown of index keys in LaTeX documents.
+   • latex-tempo (https://github.com/MooersLab/latex-tempo) inserts
+     LaTeX templates in the style of org-tempo, such as ‘<f’ and TAB for
+     a figure.
+   • latex-fold-subsection-el
+     (https://github.com/MooersLab/latex-fold-subsection-el) folds
+     nested sections in LaTeX.
+   • beamer-section-fold
+     (https://github.com/MooersLab/beamer-section-fold) folds the
+     sections of beamer slides.
+   • beamer-slides-el (https://github.com/MooersLab/beamer-slides-el)
+     assembles beamer slideshows.
+   • latex-parser-skill-el
+     (https://github.com/MooersLab/latex-parser-skill-el) parses prose
+     into subsections of a LaTeX document with a Claude skill.
+   • restore-latex-backslashes-el
+     (https://github.com/MooersLab/restore-latex-backslashes-el)
+     restores lost backslashes in LaTeX buffers and files.
+   • extract-index-el (https://github.com/MooersLab/extract-index-el),
+     extract-list-el (https://github.com/MooersLab/extract-list-el) and
+     extract-word-el (https://github.com/MooersLab/extract-word-el) pull
+     index keys, lists, or a search term with its context out of many
+     LaTeX files.
+   • expand-contractions-el
+     (https://github.com/MooersLab/expand-contractions-el) expands
+     English contractions in a buffer or in files.
+   • grammar-card-el (https://github.com/MooersLab/grammar-card-el)
+     shows grammar suggestions from LanguageTool in pop-up cards.
+
+
+File: latex-babel.info,  Node: License,  Next: Funding,  Prev: Related packages,  Up: Top
+
+26 License
+**********
+
+   • *Code.*  The Emacs Lisp files and the tests are licensed under the
+     version 3 or later.
+   • *Style file.*  ‘latex-babel.sty’ is dual-licensed, so you may use
+     it under the GNU General Public License, version 3 or later, or
+     under the version 1.3c or later (SPDX ‘GPL-3.0-or-later OR
+     LPPL-1.3c’).  The GPL matches the Emacs Lisp code it ships with,
+     and the LPPL is the usual license on CTAN, so the file can also be
+     distributed with TeX Live and MiKTeX.
+   • *Images.*  The screenshots and animations in ‘images/’ are licensed
+     under the Creative Commons Attribution 4.0 International License
+     (images/LICENSE) (CC BY 4.0).
+
+Copyright (C) 2026 Blaine Mooers.
+
+
+File: latex-babel.info,  Node: Funding,  Prev: License,  Up: Top
+
+27 Funding
+**********
+
+   • NIH: R01 CA242845, R01 AI088011
+   • NIH: P30 CA225520 (PI: R. Mannel); P30GM145423 (PI: A. West)
+
+*Questions?*  Open an issue on GitHub
+(https://github.com/MooersLab/latex-babel-el/issues).
+
 
 
 Tag Table:
 Node: Top478
-Node: Example2619
-Ref: #example2725
-Node: Installation3122
-Ref: #installation3259
-Node: use-package with vc Emacs 30 or newer3554
-Ref: #use-package-with-vc-emacs-30-or-newer3755
-Node: straightel4186
-Ref: #straightel4357
-Node: Manual installation5189
-Ref: #manual-installation5371
-Node: Where LaTeX finds latex-babelsty5753
-Ref: #where-latex-finds-latex-babelsty5968
-Node: The Info manual6372
-Ref: #the-info-manual6523
-Node: Keys in latex-babel-mode7142
-Ref: #keys-in-latex-babel-mode7344
-Node: How it compares with knitr and PythonTeX10081
-Ref: #how-it-compares-with-knitr-and-pythontex10317
-Node: What results look like11003
-Ref: #what-results-look-like11200
-Node: Choosing the environment with wrap13169
-Ref: #choosing-the-environment-with-wrap13404
-Node: Keeping old results with results append14497
-Ref: #keeping-old-results-with-results-append14742
-Node: Passing data with var15573
-Ref: #passing-data-with-var15763
-Node: Post-processing with post16366
-Ref: #post-processing-with-post16576
-Node: Calling a block again with %#+CALL17564
-Ref: #calling-a-block-again-with-call17791
-Node: The Library of Babel19549
-Ref: #the-library-of-babel19748
-Node: Finding checking and writing blocks20769
-Ref: #finding-checking-and-writing-blocks20986
-Node: File-wide defaults23385
-Ref: #file-wide-defaults23554
-Node: Sessions23837
-Ref: #sessions23995
-Node: Running a block in the background with async24356
-Ref: #running-a-block-in-the-background-with-async24585
-Node: Caching26846
-Ref: #caching26999
-Node: Noweb references27497
-Ref: #noweb-references27632
-Node: Tangling28463
-Ref: #tangling28596
-Node: Detangling29942
-Ref: #detangling30085
-Node: Jumping from tangled code to the document30515
-Ref: #jumping-from-tangled-code-to-the-document30764
-Node: Prose as comments with comments org31282
-Ref: #prose-as-comments-with-comments-org31510
-Node: Weaving and compiling32186
-Ref: #weaving-and-compiling32363
-Node: Documents split over several files34514
-Ref: #documents-split-over-several-files34735
-Node: Editing a block with C-c '36782
-Ref: #editing-a-block-with-c-c-36985
-Node: Inline code37953
-Ref: #inline-code38099
-Node: Jupyter kernels39278
-Ref: #jupyter-kernels39423
-Node: Troubleshooting the zmq module41704
-Ref: #troubleshooting-the-zmq-module41864
-Node: Polymode optional45583
-Ref: #polymode-optional45730
-Node: Tests46283
-Ref: #tests46378
+Node: Example2680
+Ref: #example2786
+Node: Installation3183
+Ref: #installation3320
+Node: use-package with vc Emacs 30 or newer3615
+Ref: #use-package-with-vc-emacs-30-or-newer3816
+Node: straightel4247
+Ref: #straightel4418
+Node: Manual installation5250
+Ref: #manual-installation5432
+Node: Where LaTeX finds latex-babelsty5814
+Ref: #where-latex-finds-latex-babelsty6029
+Node: The Info manual6433
+Ref: #the-info-manual6584
+Node: Keys in latex-babel-mode7203
+Ref: #keys-in-latex-babel-mode7405
+Node: How it compares with knitr and PythonTeX10142
+Ref: #how-it-compares-with-knitr-and-pythontex10378
+Node: What results look like11064
+Ref: #what-results-look-like11261
+Node: Choosing the environment with wrap13230
+Ref: #choosing-the-environment-with-wrap13465
+Node: Keeping old results with results append14558
+Ref: #keeping-old-results-with-results-append14803
+Node: Passing data with var15634
+Ref: #passing-data-with-var15824
+Node: Post-processing with post16427
+Ref: #post-processing-with-post16637
+Node: Calling a block again with %#+CALL17625
+Ref: #calling-a-block-again-with-call17852
+Node: The Library of Babel19610
+Ref: #the-library-of-babel19809
+Node: Finding checking and writing blocks20830
+Ref: #finding-checking-and-writing-blocks21047
+Node: File-wide defaults23446
+Ref: #file-wide-defaults23615
+Node: Sessions23898
+Ref: #sessions24056
+Node: Running a block in the background with async24417
+Ref: #running-a-block-in-the-background-with-async24646
+Node: Caching26907
+Ref: #caching27060
+Node: Noweb references27558
+Ref: #noweb-references27693
+Node: Tangling28524
+Ref: #tangling28657
+Node: Detangling30003
+Ref: #detangling30146
+Node: Jumping from tangled code to the document30576
+Ref: #jumping-from-tangled-code-to-the-document30825
+Node: Prose as comments with comments org31343
+Ref: #prose-as-comments-with-comments-org31571
+Node: Weaving and compiling32247
+Ref: #weaving-and-compiling32424
+Node: Documents split over several files34575
+Ref: #documents-split-over-several-files34796
+Node: Editing a block with C-c '36843
+Ref: #editing-a-block-with-c-c-37046
+Node: Inline code38014
+Ref: #inline-code38160
+Node: Jupyter kernels39339
+Ref: #jupyter-kernels39484
+Node: Troubleshooting the zmq module41765
+Ref: #troubleshooting-the-zmq-module41925
+Node: Polymode optional45644
+Ref: #polymode-optional45791
+Node: Tests46344
+Ref: #tests46459
+Node: Code layout47601
+Ref: #code-layout47727
+Node: Related packages49767
+Ref: #related-packages49905
+Node: License51842
+Ref: #license51958
+Node: Funding52676
+Ref: #funding52767
 
 End Tag Table
 

@@ -72,6 +72,10 @@ See @code{examples/demo.tex} for a document that was run with @code{latex-babel-
 * Jupyter kernels::
 * Polymode optional::
 * Tests::
+* Code layout::
+* Related packages::
+* License::
+* Funding::
 @end menu
 
 @node Example
@@ -1017,6 +1021,8 @@ make checkdoc   # fails on any checkdoc warning
 make deps       # install package-lint, polymode and ESS into .deps
 make lint       # package-lint (run make deps once first)
 make where-ess  # show where ESS, AUCTeX, polymode and package-lint were found
+make spell      # codespell on the code, tests and documentation
+make texi info  # rebuild the Info manual from this README
 @end verbatim
 
 GitHub Actions runs the same steps on Emacs 29.4, 30.2, 31.1 and the development snapshot, and once more with the newest Org from GNU ELPA.
@@ -1027,5 +1033,132 @@ The polymode test and the polymode file's compile step run only when polymode is
 The changes in each version are in @code{CHANGELOG.md}.
 The MELPA recipe that will be submitted is in @code{melpa/latex-babel}.
 It leaves out @code{latex-babel-polymode.el}, because MELPA requires every dependency to be declared and latex-babel does not depend on polymode.
+
+@node Code layout
+@chapter Code layout
+@anchor{#code-layout}
+The package is split by job, like the stations of a kitchen.
+One file finds the blocks, one runs them, one writes the results, and so on.
+Each file requires only files that come before it in this table, so the load order goes one way.
+
+@multitable {@code{latex-babel-polymode.el}} {Runs blocks through org-babel backends; @code{latex-babel-evaluate} is the one entry point for every kind of run} 
+@headitem 
+File
+ @tab What it does
+@item 
+@code{latex-babel-project.el}
+ @tab Options, the main file of a document of several files, and the per-command lookup cache
+@item 
+@code{latex-babel-parse.el}
+ @tab Finds blocks, header lines and results; merges header arguments; removes indentation
+@item 
+@code{latex-babel-results.el}
+ @tab Turns values into LaTeX (tables, lists, raw text, figures) and writes them under @code{%#+RESULTS:}
+@item 
+@code{latex-babel-call.el}
+ @tab Reads @code{%#+CALL:} lines and walks over blocks and calls together
+@item 
+@code{latex-babel-inline.el}
+ @tab Reads @code{\lbinline} and @code{\lbcall} in prose
+@item 
+@code{latex-babel-async.el}
+ @tab Runs @code{:async} blocks in a child Emacs
+@item 
+@code{latex-babel-noweb.el}
+ @tab Expands @code{<<name>>} references
+@item 
+@code{latex-babel-lob.el}
+ @tab The Library of Babel
+@item 
+@code{latex-babel-ref.el}
+ @tab Resolves @code{:var} references to blocks, tables and results
+@item 
+@code{latex-babel-cache.el}
+ @tab Hashes for @code{:cache yes}
+@item 
+@code{latex-babel-exec.el}
+ @tab Runs blocks through org-babel backends; @code{latex-babel-evaluate} is the one entry point for every kind of run
+@item 
+@code{latex-babel-session.el}
+ @tab Session commands
+@item 
+@code{latex-babel-tangle.el}
+ @tab Tangling and detangling
+@item 
+@code{latex-babel-weave.el}
+ @tab The woven file, latexmk and AUCTeX
+@item 
+@code{latex-babel-edit.el}
+ @tab The @code{C-c '} edit buffer
+@item 
+@code{latex-babel-tools.el}
+ @tab Navigation, checks, completion and templates
+@item 
+@code{latex-babel.el}
+ @tab The minor mode and its keys
+@item 
+@code{latex-babel-polymode.el}
+ @tab Optional polymode support
+@end multitable
+
+Each test file in @code{test/} covers one source file or feature, and @code{test/latex-babel-helpers-test.el} tests the small helper functions on their own.
+
+@node Related packages
+@chapter Related packages
+@anchor{#related-packages}
+Other Emacs Lisp packages from MooersLab for writing in LaTeX are listed below.
+
+@itemize
+@item
+@uref{https://github.com/MooersLab/latex-structure,latex-structure} brings more org-mode features to LaTeX in Emacs.
+@item
+@uref{https://github.com/MooersLab/latex-speed-commands-el,latex-speed-commands-el} is an analog of org-mode speed commands for LaTeX.
+@item
+@uref{https://github.com/MooersLab/latex-index-pulldown-el,latex-index-pulldown-el} offers a pulldown of index keys in LaTeX documents.
+@item
+@uref{https://github.com/MooersLab/latex-tempo,latex-tempo} inserts LaTeX templates in the style of org-tempo, such as @code{<f} and TAB for a figure.
+@item
+@uref{https://github.com/MooersLab/latex-fold-subsection-el,latex-fold-subsection-el} folds nested sections in LaTeX.
+@item
+@uref{https://github.com/MooersLab/beamer-section-fold,beamer-section-fold} folds the sections of beamer slides.
+@item
+@uref{https://github.com/MooersLab/beamer-slides-el,beamer-slides-el} assembles beamer slideshows.
+@item
+@uref{https://github.com/MooersLab/latex-parser-skill-el,latex-parser-skill-el} parses prose into subsections of a LaTeX document with a Claude skill.
+@item
+@uref{https://github.com/MooersLab/restore-latex-backslashes-el,restore-latex-backslashes-el} restores lost backslashes in LaTeX buffers and files.
+@item
+@uref{https://github.com/MooersLab/extract-index-el,extract-index-el}, @uref{https://github.com/MooersLab/extract-list-el,extract-list-el} and @uref{https://github.com/MooersLab/extract-word-el,extract-word-el} pull index keys, lists, or a search term with its context out of many LaTeX files.
+@item
+@uref{https://github.com/MooersLab/expand-contractions-el,expand-contractions-el} expands English contractions in a buffer or in files.
+@item
+@uref{https://github.com/MooersLab/grammar-card-el,grammar-card-el} shows grammar suggestions from LanguageTool in pop-up cards.
+@end itemize
+
+@node License
+@chapter License
+@anchor{#license}
+@itemize
+@item
+@strong{Code.} The Emacs Lisp files and the tests are licensed under the @uref{LICENSE,GNU General Public License, version 3 or later}.
+@item
+@strong{Style file.} @code{latex-babel.sty} is dual-licensed, so you may use it under the GNU General Public License, version 3 or later, or under the @uref{https://www.latex-project.org/lppl/lppl-1-3c/,LaTeX Project Public License, version 1.3c} or later (SPDX @code{GPL-3.0-or-later OR LPPL-1.3c}). The GPL matches the Emacs Lisp code it ships with, and the LPPL is the usual license on CTAN, so the file can also be distributed with TeX Live and MiKTeX.
+@item
+@strong{Images.} The screenshots and animations in @code{images/} are licensed under the @uref{images/LICENSE,Creative Commons Attribution 4.0 International License} (CC BY 4.0).
+@end itemize
+
+Copyright (C) 2026 Blaine Mooers.
+
+@node Funding
+@chapter Funding
+@anchor{#funding}
+@itemize
+@item
+NIH: R01 CA242845, R01 AI088011
+@item
+NIH: P30 CA225520 (PI: R. Mannel); P30GM145423 (PI: A. West)
+@end itemize
+
+@strong{Questions?} Open an issue on @uref{https://github.com/MooersLab/latex-babel-el/issues,GitHub}.
 
 @bye

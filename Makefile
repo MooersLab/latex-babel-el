@@ -28,13 +28,13 @@ BATCH = $(EMACS) -Q --batch $(if $(ORG_DIR),-L $(ORG_DIR)) -L . -L test $(if $(E
 	$(if $(AUCTEX_DIR),-L $(AUCTEX_DIR) -L $(AUCTEX_DIR)/..) \
 	$(if $(POLYMODE_DIR),-L $(POLYMODE_DIR))
 
-TESTS = test/latex-babel-test.el test/latex-babel-results-test.el test/latex-babel-ref-test.el test/latex-babel-session-cache-test.el test/latex-babel-noweb-tangle-test.el test/latex-babel-weave-test.el test/latex-babel-edit-inline-test.el test/latex-babel-project-test.el test/latex-babel-jupyter-test.el test/latex-babel-call-test.el test/latex-babel-lob-test.el test/latex-babel-tools-test.el test/latex-babel-async-test.el
+TESTS = test/latex-babel-test.el test/latex-babel-results-test.el test/latex-babel-ref-test.el test/latex-babel-session-cache-test.el test/latex-babel-noweb-tangle-test.el test/latex-babel-weave-test.el test/latex-babel-edit-inline-test.el test/latex-babel-project-test.el test/latex-babel-jupyter-test.el test/latex-babel-call-test.el test/latex-babel-lob-test.el test/latex-babel-tools-test.el test/latex-babel-async-test.el test/latex-babel-helpers-test.el
 
 ELS = latex-babel-project.el latex-babel-async.el latex-babel-parse.el latex-babel-results.el latex-babel-ref.el latex-babel-cache.el latex-babel-noweb.el latex-babel-exec.el latex-babel-session.el latex-babel-tangle.el latex-babel-inline.el latex-babel-call.el latex-babel-lob.el latex-babel-tools.el latex-babel-edit.el latex-babel-weave.el latex-babel.el
 # The polymode file is compiled and checked only when polymode is found.
 ELS += $(if $(POLYMODE_DIR),latex-babel-polymode.el)
 
-.PHONY: all test test-r compile checkdoc lint deps clean where-ess texi info
+.PHONY: all test test-r compile checkdoc lint spell deps clean where-ess texi info
 
 all: compile test
 
@@ -60,6 +60,13 @@ lint:
 	@test -n "$(PACKAGE_LINT_DIR)" || { echo "package-lint not found; run make deps"; exit 1; }
 	$(BATCH) -L $(PACKAGE_LINT_DIR) -l test/lint-setup.el \
 	  -f package-lint-batch-and-exit $(filter-out latex-babel-polymode.el,$(ELS))
+
+# Spell check of the code, tests and documentation with codespell
+# (pip install codespell).  Words that are misspelled on purpose, such
+# as the typos that the header-argument check must catch, are listed
+# in .codespellrc.
+spell:
+	codespell *.el test/*.el README.md CHANGELOG.md latex-babel.sty examples/demo.tex
 
 # Install the optional test tools into .deps with package.el:
 # package-lint, polymode and ESS from MELPA, and, when LB_ORG_FROM_ELPA

@@ -1,0 +1,4 @@
+[codespell]
+# Typos written on purpose in test/latex-babel-tools-test.el, which
+# checks that latex-babel-check-src-block reports them.
+ignore-words-list = outptu
